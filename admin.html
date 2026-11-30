@@ -41,6 +41,9 @@ pre{background:#fff;padding:10px;overflow:auto;font-size:12px}
 .reward-actions button{padding:8px 12px;border:1px solid var(--ink);background:#fff;color:var(--ink);font:inherit;cursor:pointer}
 .reward-actions button.primary{background:var(--ink);color:#fff}
 .reward-status{display:inline-block;padding:2px 8px;border-radius:12px;background:#eee;font-size:12px}
+.reward-history{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px}
+.reward-history summary{font-weight:700;cursor:pointer;padding:4px 0}
+.reward-history[open] summary{margin-bottom:8px}
 @media(max-width:420px){.reward-summary{gap:5px}.reward-summary>div{padding:10px 4px}.reward-summary b{font-size:14px}}
 </style>
 </head>
@@ -507,6 +510,7 @@ async function rewardList(){
  const reservations=reservationResult.data||[];
  const records=rewardResult.data||[];
  const now=new Date();
+
  const total=records.reduce((sum,r)=>sum+Number(r.reward_amount||0),0);
  const paid=records.filter(r=>r.payout_status==='paid').reduce((sum,r)=>sum+Number(r.reward_amount||0),0);
  const unpaid=records.filter(r=>r.payout_status==='unpaid').reduce((sum,r)=>sum+Number(r.reward_amount||0),0);
@@ -527,6 +531,8 @@ async function rewardList(){
   const end=reservationEndDate(r);
   return r.status==='confirmed'&&end&&end<=now&&!recorded.has(String(r.id));
  });
+
+ const unpaidRecords=records.filter(r=>r.payout_status==='unpaid');
 
  mn.innerHTML=`
  <h2>報酬管理</h2>
@@ -567,23 +573,40 @@ async function rewardList(){
  `).join('')||'<p>報酬確定できる予約はありません。</p>'}
  </div>
 
- <h3>報酬履歴・支払い管理</h3>
+ <h3>未払い一覧</h3>
+ <p class="sms-help">報酬確定済みで、まだ支払いが完了していない報酬です。</p>
  <div>
- ${records.map(r=>`
+ ${unpaidRecords.map(r=>`
   <section class="reward-card">
    <b>${esc(nm(r.therapist_id))}　${yen(r.reward_amount)}</b>
-   <p>確定日時：${esc(r.confirmed_at||'')}</p>
-   <p><span class="reward-status">${r.payout_status==='paid'?'支払済み':'未払い'}</span></p>
-   ${r.paid_at?`<p>支払日時：${esc(r.paid_at)}</p>`:''}
-   ${r.notes?`<p>メモ：${esc(r.notes)}</p>`:''}
+   <p>報酬確定日時：${esc(r.confirmed_at||'')}</p>
+   ${r.notes?`<p>内訳：${esc(r.notes)}</p>`:''}
    <div class="reward-actions">
-    ${r.payout_status==='paid'
-     ?`<button data-unpay="${esc(r.id)}">未払いに戻す</button>`
-     :`<button class="primary" data-paid="${esc(r.id)}">支払い完了</button>`}
+    <button class="primary" data-paid="${esc(r.id)}">支払い完了</button>
    </div>
   </section>
- `).join('')||'<p>報酬履歴はありません。</p>'}
+ `).join('')||'<p>未払いの報酬はありません。</p>'}
  </div>
+
+ <details class="reward-history">
+  <summary>報酬確定履歴を開く（${records.length}件）</summary>
+  <div>
+  ${records.map(r=>`
+   <section class="reward-card">
+    <b>${esc(nm(r.therapist_id))}　${yen(r.reward_amount)}</b>
+    <p>確定日時：${esc(r.confirmed_at||'')}</p>
+    <p><span class="reward-status">${r.payout_status==='paid'?'支払済み':'未払い'}</span></p>
+    ${r.paid_at?`<p>支払日時：${esc(r.paid_at)}</p>`:''}
+    ${r.notes?`<p>内訳：${esc(r.notes)}</p>`:''}
+    <div class="reward-actions">
+     ${r.payout_status==='paid'
+      ?`<button data-unpay="${esc(r.id)}">未払いに戻す</button>`
+      :`<button class="primary" data-paid="${esc(r.id)}">支払い完了</button>`}
+    </div>
+   </section>
+  `).join('')||'<p>報酬履歴はありません。</p>'}
+  </div>
+ </details>
  `;
 
  $('#reward-refresh').onclick=rewardList;
@@ -617,6 +640,7 @@ async function rewardList(){
     alert('オイルの種類を確認できません。報酬を確定できません。');
     return;
    }
+
    const oil=oilRewards[oilType];
    const amount=base+nomination+oil;
    const breakdown='基本報酬 '+base+'円 / 本指名 '+nomination+'円 / '+oilType+' '+oil+'円';
