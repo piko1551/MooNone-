@@ -225,6 +225,7 @@ const nm=id=>(TH.find(t=>t.id===id)||{}).name||'?';
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const lt=s=>{const d=new Date(s);return ymd(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
 const yen=n=>Number(n||0).toLocaleString('ja-JP')+'円';
+const formatJstDate=value=>{if(!value)return '';const d=new Date(value);if(Number.isNaN(d.getTime()))return String(value);const p=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d);const v=type=>p.find(x=>x.type===type)?.value||'';return v('year')+'年'+v('month')+'月'+v('day')+'日 '+v('hour')+':'+v('minute')};
 const A=['active','公開する','bool'];
 
 const T={
@@ -579,7 +580,7 @@ async function rewardList(){
  ${unpaidRecords.map(r=>`
   <section class="reward-card">
    <b>${esc(nm(r.therapist_id))}　${yen(r.reward_amount)}</b>
-   <p>報酬確定日時：${esc(r.confirmed_at||'')}</p>
+   <p>報酬確定日時：${esc(formatJstDate(r.confirmed_at))}</p>
    ${r.notes?`<p>内訳：${esc(r.notes)}</p>`:''}
    <div class="reward-actions">
     <button class="primary" data-paid="${esc(r.id)}">支払い完了</button>
@@ -594,9 +595,9 @@ async function rewardList(){
   ${records.map(r=>`
    <section class="reward-card">
     <b>${esc(nm(r.therapist_id))}　${yen(r.reward_amount)}</b>
-    <p>確定日時：${esc(r.confirmed_at||'')}</p>
+    <p>確定日時：${esc(formatJstDate(r.confirmed_at))}</p>
     <p><span class="reward-status">${r.payout_status==='paid'?'支払済み':'未払い'}</span></p>
-    ${r.paid_at?`<p>支払日時：${esc(r.paid_at)}</p>`:''}
+    ${r.paid_at?`<p>支払日時：${esc(formatJstDate(r.paid_at))}</p>`:''}
     ${r.notes?`<p>内訳：${esc(r.notes)}</p>`:''}
     <div class="reward-actions">
      ${r.payout_status==='paid'
