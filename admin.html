@@ -508,7 +508,11 @@ async function rewardList(){
  }
 
  const reservations=reservationResult.data||[];
- const records=rewardResult.data||[];
+ const allRecords=rewardResult.data||[];
+ const deletedMarker='[MOONone報酬削除済み]';
+
+ /* 削除済み報酬は表示・集計から除外する */
+ const records=allRecords.filter(r=>!String(r.notes||'').includes(deletedMarker));
  const now=new Date();
 
  const total=records.reduce((sum,r)=>sum+Number(r.reward_amount||0),0);
@@ -526,7 +530,8 @@ async function rewardList(){
   else totals[id].unpaid+=amount;
  });
 
- const recorded=new Set(records.map(r=>String(r.reservation_id)));
+ /* 削除済み報酬も予約との紐付けは残し、未確定に戻さない */
+ const recorded=new Set(allRecords.map(r=>String(r.reservation_id)));
  const eligible=reservations.filter(r=>{
   const end=reservationEndDate(r);
   return r.status==='confirmed'&&end&&end<=now&&!recorded.has(String(r.id));
@@ -703,22 +708,79 @@ async function rewardList(){
    return;
   }
 
+  /* 個別削除：物理削除せず、notesに削除済みマーカーを保存 */
   if(b.dataset.deletePaidOne){
-   if(!confirm('この支払い済み報酬の記録を削除します。削除後は復元できません。よろしいですか？'))return;
-   const {error}=await sb.from('reward_records').delete().eq('id',b.dataset.deletePaidOne).eq('payout_status','paid');
-   if(error){alert('削除できませんでした：'+error.message);return}
-   alert('支払い済み報酬を削除しました。');
+   if(!confirm('この支払い済み報酬を報酬管理から削除します。予約履歴との紐付けは残ります。よろしいですか？'))return;
+
+   const target=allRecords.find(r=>String(r.id)===String(b.dataset.deletePaidOne));
+   if(!target){
+    alert('対象の報酬が見つかりません。');
+    return;
+   }
+   if(target.payout_status!=='paid'){
+    alert('支払い済みの報酬だけ削除できます。');
+    return;
+   }
+   if(String(target.notes||'').includes(deletedMarker)){
+    alert('この報酬はすでに削除されています。');
+    rewardList();
+    return;
+   }
+
+   const nextNotes=[String(target.notes||'').trim(),deletedMarker].filter(Boolean).join('\n');
+   const {error}=await sb.from('reward_records')
+    .update({notes:nextNotes})
+    .eq('id',b.dataset.deletePaidOne)
+    .eq('payout_status','paid');
+
+   if(error){
+    alert('削除できませんでした：'+error.message);
+    return;
+   }
+
+   alert('支払い済み報酬を報酬管理から削除しました。予約履歴との紐付けは残っています。');
    rewardList();
    return;
   }
 
+  /* 複数選択削除：選択された支払い済み報酬だけを論理削除 */
   if(b.id==='delete-paid-selected'){
-   const ids=Array.from(mn.querySelectorAll('[data-delete-paid-select]:checked')).map(el=>el.dataset.deletePaidSelect).filter(Boolean);
-   if(!ids.length){alert('削除する報酬を選択してください。');return}
-   if(!confirm('選択した支払い済み報酬 '+ids.length+'件を削除します。削除後は復元できません。よろしいですか？'))return;
-   const {error}=await sb.from('reward_records').delete().in('id',ids).eq('payout_status','paid');
-   if(error){alert('削除できませんでした：'+error.message);return}
-   alert(ids.length+'件の支払い済み報酬を削除しました。');
+   const ids=Array.from(mn.querySelectorAll('[data-delete-paid-select]:checked'))
+    .map(el=>el.dataset.deletePaidSelect)
+    .filter(Boolean);
+
+   if(!ids.length){
+    alert('削除する報酬を選択してください。');
+    return;
+   }
+
+   const targets=ids
+    .map(id=>allRecords.find(r=>String(r.id)===String(id)))
+    .filter(r=>r&&r.payout_status==='paid'&&!String(r.notes||'').includes(deletedMarker));
+
+   if(!targets.length){
+    alert('削除できる支払い済み報酬がありません。');
+    return;
+   }
+
+   if(!confirm('選択した支払い済み報酬 '+targets.length+'件を報酬管理から削除します。予約履歴との紐付けは残ります。よろしいですか？'))return;
+
+   const results=await Promise.all(targets.map(r=>{
+    const nextNotes=[String(r.notes||'').trim(),deletedMarker].filter(Boolean).join('\n');
+    return sb.from('reward_records')
+     .update({notes:nextNotes})
+     .eq('id',r.id)
+     .eq('payout_status','paid');
+   }));
+
+   const failed=results.find(x=>x.error);
+   if(failed){
+    alert('一部または全部の削除に失敗しました：'+failed.error.message+'。一覧を更新して状態を確認してください。');
+    rewardList();
+    return;
+   }
+
+   alert(targets.length+'件の支払い済み報酬を報酬管理から削除しました。予約履歴との紐付けは残っています。');
    rewardList();
    return;
   }
