@@ -243,20 +243,39 @@ const timeText=n=>pad(Math.floor((n%1440+1440)%1440/60))+':'+pad((n%60+60)%60);
 const dayShift=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return ymd(x)};
 const dateDifference=(a,b)=>{const x=a.split('-').map(Number),y=b.split('-').map(Number);return Math.round((Date.UTC(x[0],x[1]-1,x[2])-Date.UTC(y[0],y[1]-1,y[2]))/86400000)};
 
-/* SMS本文と宛先を作成 */
+function reservationPriceLines(r){
+ const label=value=>value==null?'未記録':yen(value);
+ return [
+  'コース料金：'+label(r.course_amount),
+  '指名：'+(r.nomination_type||'未記録')+' ／ 指名料：'+label(r.nomination_fee),
+  'オイル：'+(r.oil_type||'未記録')+' ／ オイル料金：'+label(r.oil_fee),
+  '予約時の合計：'+label(r.total_amount)
+ ];
+}
+
+function reservationTimeLabel(r){
+ const time=(value,offset)=>String(value||'').slice(0,5)+(Number(offset||0)?'（翌日）':'');
+ return time(r.start_time,r.start_day_offset)+'〜'+time(r.end_time,r.end_day_offset);
+}
+
+function reservationEndAt(r){
+ return Date.parse(r.work_date+'T'+r.end_time+'+09:00')+Number(r.end_day_offset||0)*86400000;
+}
+
+function reservationStatus(r,now){
+ if(r.status==='hold')return new Date(r.hold_expires_at)>now?'仮押さえ':'期限切れ';
+ if(r.status!=='confirmed')return r.status||'不明';
+ if(r.price_finalized_at)return '金額確定';
+ const end=reservationEndAt(r);
+ return end<=now?'金額確認待ち':'確定';
+}
+
+/* 店舗返信SMSは保存された予約情報から作成する。 */
 function makeSmsUrl(r){
  const phone=String(r.customer_phone||'').replace(/[^\d+]/g,'');
  if(!phone)return '';
- const cast=nm(r.therapist_id);
  const dateParts=String(r.work_date||'').split('-');
  const dateLabel=dateParts.length===3?`${Number(dateParts[1])}月${Number(dateParts[2])}日`:r.work_date;
- const start=String(r.start_time||'').slice(0,5);
- const minutes=Number(r.course_minutes||0);
- const startMinutes=timeMin(start);
- const endMinutes=startMinutes+minutes;
- const endDay=endMinutes>=1440?'（翌日）':'';
- const end=timeText(endMinutes);
- const amount=yen(Number(r.total_amount||0));
  const body=
 `MOONoneです。
 
@@ -264,13 +283,12 @@ function makeSmsUrl(r){
 以下の内容でご予約を承りました。
 
 ご予約日：${dateLabel}
-お時間：${start}〜${end}${endDay}
-担当：${cast}
-コース：${minutes}分
-料金：${amount}
+お時間：${reservationTimeLabel(r)}
+担当：${nm(r.therapist_id)}
+コース：${Number(r.course_minutes||0)}分
+${reservationPriceLines(r).join('\n')}
 
 ご来店をお待ちしております。`;
- /* iPhoneのSMS宛先指定形式 */
  return 'sms:'+phone+'&body='+encodeURIComponent(body);
 }
 
@@ -292,20 +310,39 @@ async function reservationList(){
  <button type="button" class="alt" id="rf-clear">絞り込み解除</button><p id="rf-count"></p></section>
  <div id="reservation-rows"></div>`;
  $('#rnew').onclick=()=>reservationForm({});
+ const table=$('#reservation-rows');
+ let statusTimer;
  const render=()=>{
+  clearTimeout(statusTimer);
+  if(!table.isConnected)return;
+  const now=Date.now();
   const from=$('#rf-from').value,to=$('#rf-to').value,tid=$('#rf-therapist').value;
   const filtered=rows.filter(r=>(!from||r.work_date>=from)&&(!to||r.work_date<=to)&&(!tid||r.therapist_id===tid));
   $('#rf-count').textContent=`${filtered.length}件 / 全${rows.length}件`;
-  $('#reservation-rows').innerHTML=filtered.map(r=>{
-   const status=r.status==='hold'?(r.hold_expires_at&&new Date(r.hold_expires_at)>new Date()?'仮押さえ':'期限切れ'):'確定';
-   return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(r.start_time)}〜${esc(r.end_time)}${Number(r.end_day_offset||0)?'（翌日終了）':''}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br>${esc(r.oil_type||'ノーマルオイル')} ／ ${yen(Number(r.total_amount||0))}<br><i>${status}</i></span><span><button data-re="${esc(r.id)}">編集</button><button data-rd="${esc(r.id)}">削除</button></span></div>`;
+  table.innerHTML=filtered.map(r=>{
+   const status=reservationStatus(r,now),sms=r.status==='confirmed'?makeSmsUrl(r):'';
+   const final=r.price_finalized_at?`<br>延長：${esc(r.extension_minutes)}分 ／ ${yen(r.extension_fee)}<br>追加料金：${yen(r.additional_fee)}<br><b>最終金額：${yen(r.final_amount)}</b>`:'';
+   return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br>${reservationPriceLines(r).map(esc).join('<br>')}${final}<br><i>${esc(status)}</i></span><span>
+    ${!r.price_finalized_at?`<button data-re="${esc(r.id)}">編集</button>`:''}
+    ${status==='金額確認待ち'&&r.total_amount!=null?`<button data-rf="${esc(r.id)}">金額を確認</button>`:''}
+    ${sms?`<a class="sms-open" href="${esc(sms)}">予約確定SMS</a>`:''}
+    <button data-rd="${esc(r.id)}">削除</button></span></div>`;
   }).join('')||'<p>該当する予約はありません。</p>';
+  const next=rows.reduce((earliest,r)=>{
+   const at=r.status==='hold'?Date.parse(r.hold_expires_at):
+    r.status==='confirmed'&&!r.price_finalized_at?reservationEndAt(r):NaN;
+   return at>now?Math.min(earliest,at):earliest;
+  },Infinity);
+  if(Number.isFinite(next))statusTimer=setTimeout(render,Math.min(next-now,2147483647));
  };
  ['rf-from','rf-to','rf-therapist'].forEach(id=>$('#'+id).addEventListener('change',render));
  $('#rf-clear').onclick=()=>{$('#rf-from').value='';$('#rf-to').value='';$('#rf-therapist').value='';render()};
  $('#reservation-rows').onclick=async e=>{
-  const b=e.target,id=b.dataset.re||b.dataset.rd;if(!id)return;
-  if(b.dataset.re){const r=rows.find(x=>x.id===id);if(r)reservationForm(r)}
+  const b=e.target,id=b.dataset.re||b.dataset.rf||b.dataset.rd;if(!id)return;
+  const r=rows.find(x=>String(x.id)===id);
+  if(!r)return;
+  if(b.dataset.re){clearTimeout(statusTimer);reservationForm(r)}
+  else if(b.dataset.rf){clearTimeout(statusTimer);reservationFinalPriceForm(r)}
   else if(b.dataset.rd&&confirm('この予約を削除しますか？')){
    const {error}=await sb.from('reservations').delete().eq('id',id);
    if(error)alert('削除できませんでした：'+error.message);else reservationList();
@@ -338,8 +375,11 @@ function reservationForm(r){
  let busyReady=false;
  function showPrice(){
   const cm=Number(f.course_minutes.value),oil=oilOptions.find(o=>o[0]===f.oil_type.value);
-  const course=courseFees[cm],oilFee=oil?oil[1]:0,total=course+nominationFee+oilFee;
-  $('#rend').innerHTML='コース料金：'+yen(course)+'<br>本指名料：'+yen(nominationFee)+'<br>オイル料金：'+yen(oilFee);
+  const savedPrice=cm===Number(r.course_minutes)&&f.oil_type.value===r.oil_type&&
+   r.nomination_type==='本指名'&&r.course_amount!=null&&r.nomination_fee!=null&&r.oil_fee!=null&&r.total_amount!=null;
+  const course=savedPrice?r.course_amount:courseFees[cm],oilFee=savedPrice?r.oil_fee:oil[1];
+  const fee=savedPrice?r.nomination_fee:nominationFee,total=savedPrice?r.total_amount:course+fee+oilFee;
+  $('#rend').innerHTML='コース料金：'+yen(course)+'<br>本指名料：'+yen(fee)+'<br>オイル料金：'+yen(oilFee);
   $('#rtotal').textContent='合計：'+yen(total);
  }
  async function loadSlots(){
@@ -374,7 +414,7 @@ function reservationForm(r){
    }
    timeSelect.innerHTML=available.length?available.map(t=>{
     const value=timeText(t),label=value+(t>=1440?'（翌日）':'');
-    const selected=r.id&&value===r.start_time&&Number(r.start_day_offset||0)===Math.floor(t/1440);
+    const selected=r.id&&value===String(r.start_time).slice(0,5)&&Number(r.start_day_offset||0)===Math.floor(t/1440);
     return `<option value="${t}" ${selected?'selected':''}>${label}</option>`;
    }).join(''):'<option value="">空き時間がありません</option>';
    busyReady=true;
@@ -400,71 +440,33 @@ function reservationForm(r){
   if(!/^[0-9+()\-\s]{9,20}$/.test(phone)){alert('電話番号の形式を確認してください。');f.customer_phone.focus();return}
   const t=Number(timeSelect.value),startTime=timeText(t);
   const course=Number(f.course_minutes.value);
-  const startDayOffset=Math.floor(t/1440);
-  const startAbsolute=t;
-  const endAbsolute=startAbsolute+course;
-  const endTime=timeText(endAbsolute);
-  const endDayOffset=Math.floor(endAbsolute/1440);
-  const selectedCast=nm(f.therapist_id.value);
-  const dateValue=f.work_date.value;
-  const customerName=f.customer_name.value.trim();
-  const oilValue=f.oil_type.value;
-  const oilFee=(oilOptions.find(o=>o[0]===oilValue)||[null,0])[1];
-  const totalAmount=courseFees[course]+nominationFee+oilFee;
   save.disabled=true;msg.textContent='予約を保存しています…';
-
-  const {error}=await sb.rpc('admin_save_reservation',{
+  const {data:saved,error}=await sb.rpc('admin_save_priced_reservation',{
    p_reservation_id:r.id||null,
    p_therapist_id:f.therapist_id.value,
-   p_work_date:dateValue,
+   p_work_date:f.work_date.value,
    p_start_time:startTime,
    p_course_minutes:course,
-   p_customer_name:customerName,
+   p_customer_name:f.customer_name.value.trim(),
    p_customer_phone:phone,
-   p_oil_type:oilValue
+   p_oil_type:f.oil_type.value,
+   p_nomination_type:'本指名'
   });
-  if(error){
-   msg.textContent='保存できませんでした：'+error.message;
+  if(!f.isConnected)return;
+  if(error||!saved?.id){
    save.disabled=false;
-   await loadSlots();
+   msg.textContent='保存できませんでした：'+(error?.message||'保存済みの予約を確認できませんでした。');
    return;
   }
 
-  /* 保存成功後、登録済み予約情報を取得してSMSを準備 */
-  msg.textContent='予約を保存しました。SMS画面を開いています…';
-  const {data:savedRows,error:readError}=await sb.from('reservations')
-   .select('*')
-   .eq('therapist_id',f.therapist_id.value)
-   .eq('work_date',dateValue)
-   .eq('start_time',startTime)
-   .eq('customer_name',customerName)
-   .order('created_at',{ascending:false})
-   .limit(1);
-
-  let smsReservation={
-   therapist_id:f.therapist_id.value,
-   work_date:dateValue,
-   start_time:startTime,
-   end_time:endTime,
-   start_day_offset:startDayOffset,
-   end_day_offset:endDayOffset,
-   course_minutes:course,
-   customer_name:customerName,
-   customer_phone:phone,
-   oil_type:oilValue,
-   total_amount:totalAmount
-  };
-  if(!readError&&savedRows&&savedRows.length){
-   smsReservation={...smsReservation,...savedRows[0],customer_phone:phone};
-  }
-
-  const smsUrl=makeSmsUrl(smsReservation);
+  const smsUrl=makeSmsUrl(saved);
   mn.innerHTML=`<h2>予約を保存しました</h2>
   <div class="sms-success">
    <b>予約登録が完了しました。</b>
-   <p>${esc(dateValue)}　${esc(startTime)}〜${esc(endTime)}</p>
-   <p>${esc(selectedCast)} ／ ${course}分</p>
-   <p>宛先：${esc(phone)}</p>
+   <p>${esc(saved.work_date)}　${esc(reservationTimeLabel(saved))}</p>
+   <p>${esc(nm(saved.therapist_id))} ／ ${esc(saved.course_minutes)}分</p>
+   <p>${reservationPriceLines(saved).map(esc).join('<br>')}</p>
+   <p>宛先：${esc(saved.customer_phone)}</p>
    <p>SMSの本文には予約内容と料金を入力済みです。</p>
    <a class="sms-open" id="sms-open-link" href="${esc(smsUrl)}">SMS画面を開く</a>
    <p class="sms-help">SMS画面が自動で開かなかった場合は、上のボタンを押してください。内容を確認して送信してください。</p>
@@ -477,6 +479,48 @@ function reservationForm(r){
  };
  showPrice();
  loadSlots();
+}
+
+function reservationFinalPriceForm(r){
+ const mn=$('#mn');
+ mn.innerHTML=`<form id="final-price-form"><h2>予約の金額確認</h2>
+ <p>${esc(r.work_date)}　${esc(reservationTimeLabel(r))} ／ ${esc(nm(r.therapist_id))} ／ ${esc(r.course_minutes)}分</p>
+ <p>${reservationPriceLines(r).map(esc).join('<br>')}</p>
+ <label>延長時間（分）<input name="extension_minutes" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <label>延長料金（円）<input name="extension_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <label>その他の追加料金（円）<input name="additional_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <p id="final-amount"></p><p id="final-price-message" class="m" role="status"></p>
+ <button class="p" id="final-price-save">金額を確定する</button>
+ <button type="button" class="alt" id="final-price-cancel">予約一覧に戻る</button></form>`;
+ const f=$('#final-price-form'),save=$('#final-price-save'),msg=$('#final-price-message');
+ const amount=()=>Number(r.total_amount)+Number(f.extension_fee.value)+Number(f.additional_fee.value);
+ const showTotal=()=>{$('#final-amount').textContent='最終金額：'+yen(amount())};
+ f.oninput=showTotal;
+ $('#final-price-cancel').onclick=reservationList;
+ f.onsubmit=async e=>{
+  e.preventDefault();
+  if(save.disabled)return;
+  if(Number(f.extension_minutes.value)===0&&Number(f.extension_fee.value)>0){
+   msg.textContent='延長料金がある場合は延長時間を入力してください。';
+   return;
+  }
+  if(!confirm('最終金額 '+yen(amount())+' で確定しますか？'))return;
+  save.disabled=true;
+  const {error}=await sb.rpc('admin_finalize_reservation_price',{
+   p_reservation_id:r.id,p_expected_total:Number(r.total_amount),
+   p_extension_minutes:Number(f.extension_minutes.value),
+   p_extension_fee:Number(f.extension_fee.value),
+   p_additional_fee:Number(f.additional_fee.value)
+  });
+  if(!f.isConnected)return;
+  if(error){
+   msg.textContent='金額を確定できませんでした：'+error.message;
+   save.disabled=false;
+   return;
+  }
+  reservationList();
+ };
+ showTotal();
 }
 
 /* 報酬管理 */
