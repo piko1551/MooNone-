@@ -53,7 +53,7 @@ const INLINE={"shop": {"name": "MOONone", "siteUrl": "https://YOUR-DOMAIN.exampl
 const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CFG=window.MOON_CONFIG||{},DB={therapists:['therapists','order=sort.asc',r=>({...r,xUrl:r.x_url})],schedule:['entries','',r=>({therapistId:r.therapist_id,date:r.work_date,start:r.start_time,end:r.end_time})],news:['news','active=eq.true',r=>({date:r.posted_on,title:r.title,body:r.body})],coupons:['coupons','active=eq.true&order=sort.asc',r=>r],diary:['diary','order=posted_at.desc',r=>({id:r.id,therapistId:r.therapist_id,date:r.posted_at,title:r.title,body:r.body,photo:r.photo})]};
 const VIEW={therapists:'public_therapists',schedule:'public_schedule',diary:'public_diary'};
-const load=async n=>{if(CFG.url&&DB[n]){const[k,q,m]=DB[n],tb=VIEW[n]||n,r=await fetch(`${CFG.url}/rest/v1/${tb}?select=*${q?'&'+q:''}`,{headers:{apikey:CFG.anon}});if(!r.ok)throw 0;return{[k]:(await r.json()).map(m)}}
+const load=async(n,filters='')=>{if(CFG.url&&DB[n]){const[k,q,m]=DB[n],tb=VIEW[n]||n,r=await fetch(`${CFG.url}/rest/v1/${tb}?select=*${q?'&'+q:''}${filters}`, {headers:{apikey:CFG.anon}});if(!r.ok)throw 0;return{[k]:(await r.json()).map(m)}}
  const r=INLINE[n];if(!r)throw 0;return r};
 const NA='<span class="empty">未設定<\/span>',v=(x,u='')=>x==null||x===''?'—':esc(x)+u;
 const MENU=[['schedule.html','出勤情報'],['price.html','料金表'],['access.html','アクセス'],['recruit.html','求人情報']];
@@ -65,7 +65,7 @@ document.body.insertAdjacentHTML('beforeend','<footer><span class="logo">MOONone
 const b=$('.burger'),nav=$('#nav');b.onclick=()=>{const o=nav.classList.toggle('open');b.setAttribute('aria-expanded',o)};
 const today=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
 const fd=d=>{const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
-const dk=s=>{const m=/^TODAY(?:\+(\d+))?$/.exec(s);if(!m)return s;const x=new Date();x.setDate(x.getDate()+(+m[1]||0));return fd(x)};
+const dk=(s,dayAt)=>{const m=/^TODAY(?:\+(\d+))?$/.exec(s);if(!m)return s;if(dayAt)return dayAt(+m[1]||0);const x=new Date();x.setDate(x.getDate()+(+m[1]||0));return fd(x)};
 const fdt=s=>{const d=new Date(s);if(isNaN(d))return'';const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())};
 const nm=t=>esc(t.name.replace(/\(.*\)/,''));
 const dyHTML=(d,tm)=>{const t=tm[d.therapistId];return `<article class="dy">${d.photo?`<img loading="lazy" src="${esc(d.photo)}" alt="${esc(d.title)}">`:''}<div><time>${fdt(d.date)}<\/time><h3>${esc(d.title)}<\/h3><p>${esc(d.body)}<\/p>${t?`<a class="by" href="therapist.html?id=${esc(t.id)}">${nm(t)}<\/a>`:''}<\/div><\/article>`};
@@ -78,22 +78,29 @@ ${o.time?`<div class="time">${esc(o.time)}<\/div>`:''}${o.full?'年齢：'+v(t.a
 async function init(){const weekly=$('#weekly-schedule');try{
 const shop=await load('shop');
 if(weekly){
- const [T,S]=await Promise.all([load('therapists'),load('schedule')]);
- const tm=Object.fromEntries(T.therapists.map(t=>[t.id,t]));
- const shifts=S.entries.filter(e=>tm[e.therapistId]).map(e=>({...e,date:dk(e.date)}));
- if(!weekly.isConnected)return;
- const first=new Date(), weekdays='日月火水木金土';
- weekly.innerHTML=Array.from({length:7},(_,i)=>{
+ // 日本時間の日付をUTCの暦として扱い、端末のタイムゾーンに依存せず日を進める。
+ const jstOffset=9*60*60*1000;
+ const first=new Date(Date.now()+jstOffset);
+ first.setUTCHours(0,0,0,0);
+ const weekdays='日月火水木金土';
+ const days=Array.from({length:7},(_,i)=>{
   const d=new Date(first);
-  d.setDate(d.getDate()+i);
-  const date=fd(d);
-  const cards=shifts.filter(e=>e.date===date).sort((a,b)=>a.start.localeCompare(b.start))
-   .map(e=>card(tm[e.therapistId],{time:e.start+' - '+e.end},shop)).join('');
-  return `<section class="sec"><div class="head"><h2>${i===0?'<span>本日の出勤</span><br>':''}<time datetime="${date}">${date.replace(/-/g,'/')}(${weekdays[d.getDay()]})</time></h2></div>${cards?`<div class="grid">${cards}</div>`:'<p class="empty">出勤予定はありません</p>'}</section>`;
+  d.setUTCDate(d.getUTCDate()+i);
+  return {date:d.toISOString().slice(0,10),weekday:weekdays[d.getUTCDay()]};
+ });
+ const filters=`&work_date=gte.${days[0].date}&work_date=lte.${days[6].date}&order=work_date.asc,start_time.asc`;
+ const [T,S]=await Promise.all([load('therapists'),load('schedule',filters)]);
+ if(!weekly.isConnected)return;
+ const tm=new Map(T.therapists.map(t=>[String(t.id),t]));
+ const shifts=S.entries.map(e=>({...e,date:dk(e.date,i=>days[i]?.date),cast:tm.get(String(e.therapistId))}));
+ weekly.innerHTML=days.map(({date,weekday},i)=>{
+  const cards=shifts.filter(e=>e.date===date&&e.cast).sort((a,b)=>a.start.localeCompare(b.start))
+   .map(e=>card(e.cast,{time:e.start+' - '+e.end},shop)).join('');
+  return `<section class="sec"><div class="head"><h2>${i===0?'<span>本日の出勤</span><br>':''}<time datetime="${date}">${date.replace(/-/g,'/')}(${weekday})</time></h2></div>${cards?`<div class="grid">${cards}</div>`:'<p class="empty">出勤予定はありません</p>'}</section>`;
  }).join('');
  const midnight=new Date(first);
- midnight.setHours(24,0,0,0);
- scheduleRefresh=setTimeout(init,midnight-Date.now());
+ midnight.setUTCDate(midnight.getUTCDate()+1);
+ scheduleRefresh=setTimeout(init,midnight-jstOffset-Date.now());
  return;
 }
 if(['home','today','therapists'].includes(page)){
