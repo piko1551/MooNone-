@@ -19,6 +19,7 @@
     [150, 32000]
   ];
 
+  var NOMINATION_TYPE = '本指名';
   var NOMINATION_FEE = 2000;
 
   var OILS = [
@@ -295,6 +296,7 @@
 
       var busy = [];
       var busyReady = false;
+      var submitting = false;
 
       function shiftOf() {
         return days.filter(function (d) {
@@ -306,12 +308,20 @@
         return OILS[Number(oSel.value)];
       }
 
-      function priceOf() {
+      function quoteOf() {
         var course = COURSES.filter(function (c) {
           return c[0] === Number(cSel.value);
         })[0];
 
-        return course[1] + NOMINATION_FEE + oilOf()[1];
+        var oil = oilOf();
+        return {
+          p_course_amount: course[1],
+          p_nomination_type: NOMINATION_TYPE,
+          p_nomination_fee: NOMINATION_FEE,
+          p_oil_type: oil[0],
+          p_oil_fee: oil[1],
+          p_total_amount: course[1] + NOMINATION_FEE + oil[1]
+        };
       }
 
       function slots() {
@@ -366,7 +376,7 @@
       }
 
       function draw() {
-        price.textContent = '料金：' + yen(priceOf());
+        price.textContent = '料金：' + yen(quoteOf().p_total_amount);
 
         var list = slots();
 
@@ -379,7 +389,7 @@
             }).join('')
           : '<option value="">空いている時間がありません</option>';
 
-        go.disabled = !busyReady || !list.length;
+        go.disabled = submitting || !busyReady || !list.length;
       }
 
       // 空き状況取得
@@ -440,13 +450,15 @@
       // 予約ボタン
       go.onclick = function () {
         var time = tSel.value;
-        if (!time || !busyReady) return;
+        if (!time || !busyReady || submitting) return;
 
         var date = dSel.value;
         var cm = Number(cSel.value);
         var p = date.split('-');
         var dt = new Date(+p[0], +p[1] - 1, +p[2]);
 
+        var quote = quoteOf();
+        submitting = true;
         go.disabled = true;
         msg.textContent = 'お時間を仮押さえしています…';
 
@@ -456,12 +468,12 @@
             apikey: CFG.anon,
             'Content-Type': 'application/json'
           },
-          body: JSON.stringify({
+          body: JSON.stringify(Object.assign({
             p_therapist_id: id,
             p_work_date: date,
             p_start_time: time,
             p_course_minutes: cm
-          })
+          }, quote))
         }).then(function (r) {
           return r.text().then(function (raw) {
             var j = {};
@@ -489,9 +501,10 @@
 
             return j;
           });
-        }).then(function () {
-          var oil = oilOf();
-          var total = priceOf();
+        }).then(function (saved) {
+          if (!saved || !saved.id || !Number.isInteger(saved.total_amount)) {
+            throw new Error('保存済みの予約料金を取得できませんでした。');
+          }
 
           var smsText =
             '【MOONone 予約希望】\n\n' +
@@ -501,15 +514,12 @@
             '(' + W[dt.getDay()] + ')\n' +
             '希望時間：' + time + '\n' +
             'コース：' + cm + '分\n' +
-            '指名：本指名\n' +
-            '指名料：' + yen(NOMINATION_FEE) + '\n' +
-            'オイル：' + oil[0] + '\n' +
-            'オイル料金：' + yen(oil[1]) + '\n' +
-            'コース料金：' +
-            yen(COURSES.filter(function (c) {
-              return c[0] === cm;
-            })[0][1]) + '\n' +
-            '合計料金：' + yen(total) + '\n\n' +
+            'コース料金：' + yen(saved.course_amount) + '\n' +
+            '指名：' + saved.nomination_type + '\n' +
+            '指名料：' + yen(saved.nomination_fee) + '\n' +
+            'オイル：' + saved.oil_type + '\n' +
+            'オイル料金：' + yen(saved.oil_fee) + '\n' +
+            '合計料金：' + yen(saved.total_amount) + '\n\n' +
             'お名前をご記入のうえ、送信してください。';
 
           var href =
@@ -542,7 +552,8 @@
           msg.innerHTML =
             '<div class="mr-err">' + esc(detail) + '</div>';
 
-          go.disabled = false;
+          submitting = false;
+          draw();
         });
       };
     }
