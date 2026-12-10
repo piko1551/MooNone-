@@ -33,6 +33,7 @@ pre{background:#fff;padding:10px;overflow:auto;font-size:12px}
 .sms-open{display:block;text-align:center;background:var(--ink);color:#fff;text-decoration:none;padding:14px;border-radius:6px;margin-top:12px}
 .reward-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
 .reward-summary>div{background:#fff;border:1px solid var(--line);padding:12px 8px;text-align:center;min-width:0}
+#store-sales .reward-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
 .reward-summary b{display:block;font-size:17px;overflow-wrap:anywhere}
 .reward-card{background:#fff;border:1px solid var(--line);padding:12px;margin-top:8px;border-radius:6px}
 .reward-card p{margin:5px 0}
@@ -234,7 +235,7 @@ const T={
  therapists:{l:'キャスト一覧',o:['sort',1],s:r=>r.name+(r.active?'':'(非公開)'),f:[['name','名前','text'],['photo','写真','img'],['age','年齢','num'],['height','身長(cm)','num'],['bust','バスト','num'],['cup','カップ','text'],['waist','ウエスト','num'],['hip','ヒップ','num'],['categories','カテゴリー(カンマ区切り)','tags'],['x_url','XのURL','text'],['catch','キャッチコピー','text'],['hobby','趣味','text'],['specialty','得意な施術','text'],['food','好きな食べ物','text'],['prev_job','前のお仕事','text'],['kyun','男性にキュンとする瞬間','text'],['holiday','休みの日は何をしている?','text'],['message','本人からのメッセージ','area'],['manager_comment','店長のコメント','area'],['sample','サンプル表示','bool'],['sort','表示順(小さい順)','num'],A]},
  diary:{l:'写メ日記',o:['posted_at',0],s:r=>lt(r.posted_at).replace('T',' ')+'　'+nm(r.therapist_id)+'　'+r.title,f:[['therapist_id','キャスト','th'],['posted_at','投稿日時','dt'],['title','タイトル','text'],['body','本文','area'],['photo','写真','img'],A]},
  reservations:{l:'予約管理',reservation:true},
- rewards:{l:'報酬管理',rewards:true}
+ rewards:{l:'売上管理',rewards:true}
 };
 
 const dateText=()=>ymd(new Date());
@@ -533,9 +534,72 @@ function reservationEndDate(r){
  return Number.isNaN(result.getTime())?null:result;
 }
 
+function storeSalesMetrics(rows){
+ return rows.reduce((total,r)=>({
+  gross:total.gross+Number(r.gross_amount),
+  reward:total.reward+Number(r.reward_amount),
+  store:total.store+Number(r.store_amount),
+  count:total.count+1
+ }),{gross:0,reward:0,store:0,count:0});
+}
+
+function storeSalesTotals(grossLabel,total){
+ return [[grossLabel,yen(total.gross)],['キャスト報酬合計',yen(total.reward)],
+  ['店舗取り分',yen(total.store)],['施術件数',total.count+'件']];
+}
+
+async function loadStoreSales(section){
+ const rows=[];
+ const pageSize=500;
+ let cursor;
+ for(;;){
+  const query=sb.from('store_sales')
+   .select('reservation_id,therapist_id,service_date,gross_amount,reward_amount,store_amount,confirmed_at')
+   .order('reservation_id').limit(pageSize);
+  const {data,error}=await (cursor?query.gt('reservation_id',cursor):query);
+  if(!section.isConnected)return;
+  if(error){
+   section.querySelector('[role="status"]').textContent='店舗売上を取得できません：'+error.message;
+   return;
+  }
+  rows.push(...data);
+  if(data.length<pageSize)break;
+  cursor=data.at(-1).reservation_id;
+ }
+ rows.sort((a,b)=>b.service_date.localeCompare(a.service_date));
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short'}).format(new Date());
+ const aggregate=(length)=>{
+  const groups=new Map();
+  for(const row of rows){
+   const date=row.service_date.slice(0,length);
+   if(!groups.has(date))groups.set(date,[]);
+   groups.get(date).push(row);
+  }
+  return [...groups].map(([date,group])=>`<section class="reward-card"><b>${esc(date)}</b>
+   ${storeSalesTotals('総売上',storeSalesMetrics(group)).map(([label,value])=>`<p>${label}：${value}</p>`).join('')}
+  </section>`).join('')||'<p>集計対象の売上はありません。</p>';
+ };
+ const history=rows.slice().sort((a,b)=>Date.parse(b.confirmed_at)-Date.parse(a.confirmed_at)).map(row=>
+  `<section class="reward-card">
+   <b>${esc(row.service_date)}　${esc(nm(row.therapist_id))}</b>
+   <p>売上確定日時：${esc(formatJstDate(row.confirmed_at))}</p>
+   <p>お客様の最終支払い金額：${yen(row.gross_amount)}</p>
+   <p>キャスト報酬：${yen(row.reward_amount)}</p>
+   <p>店舗取り分：${yen(row.store_amount)}</p>
+  </section>`
+ ).join('')||'<p>店舗売上確定履歴はありません。</p>';
+ section.querySelector('[role="status"]').outerHTML=`
+  <p class="sms-help">日本時間の施術開始日で、確定済みの売上を集計します。</p>
+  <div class="reward-summary">${storeSalesTotals('本日の総売上',storeSalesMetrics(rows.filter(r=>r.service_date===today)))
+   .map(([label,value])=>`<div><span>${label}</span><b>${value}</b></div>`).join('')}</div>
+  <details class="reward-history"><summary>日別集計</summary>${aggregate(10)}</details>
+  <details class="reward-history"><summary>月別集計</summary>${aggregate(7)}</details>
+  <details class="reward-history"><summary>店舗売上確定履歴を開く（${rows.length}件）</summary>${history}</details>`;
+}
+
 async function rewardList(){
  const mn=$('#mn');
- mn.innerHTML='<h2>報酬管理</h2><p>読み込み中…</p>';
+ mn.innerHTML='<h2>売上管理</h2><p>読み込み中…</p>';
 
  const [reservationResult,rewardResult]=await Promise.all([
   sb.from('reservations').select('*').order('work_date',{ascending:false}),
@@ -543,11 +607,11 @@ async function rewardList(){
  ]);
 
  if(reservationResult.error){
-  mn.innerHTML='<h2>報酬管理</h2><p class="m">予約データを取得できません：'+esc(reservationResult.error.message)+'</p>';
+  mn.innerHTML='<h2>売上管理</h2><p class="m">予約データを取得できません：'+esc(reservationResult.error.message)+'</p>';
   return;
  }
  if(rewardResult.error){
-  mn.innerHTML='<h2>報酬管理</h2><p class="m">報酬データを取得できません：'+esc(rewardResult.error.message)+'</p>';
+  mn.innerHTML='<h2>売上管理</h2><p class="m">報酬データを取得できません：'+esc(rewardResult.error.message)+'</p>';
   return;
  }
 
@@ -585,8 +649,13 @@ async function rewardList(){
  const paidRecords=records.filter(r=>r.payout_status==='paid');
 
  mn.innerHTML=`
- <h2>報酬管理</h2>
+ <h2>売上管理</h2>
  <button class="p" id="reward-refresh">更新</button>
+ <section class="reward-card" id="store-sales" aria-labelledby="store-sales-title">
+  <h3 id="store-sales-title">店舗売上</h3>
+  <p role="status">店舗売上を読み込み中…</p>
+ </section>
+ <h3>キャスト報酬管理</h3>
 
  <div class="reward-summary">
   <div><span>報酬合計</span><b>${yen(total)}</b></div>
@@ -617,7 +686,9 @@ async function rewardList(){
    <p>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分</p>
    <p>予約料金：${yen(r.total_amount)}</p>
    <div class="reward-actions">
-    <button class="primary" data-confirm-reward="${esc(r.id)}">報酬確定</button>
+    ${r.price_finalized_at&&r.final_amount!=null
+     ?`<button class="primary" data-confirm-reward="${esc(r.id)}">報酬確定</button>`
+     :'<p>予約管理でお客様の最終金額を確定してください。</p>'}
    </div>
   </section>
  `).join('')||'<p>報酬確定できる予約はありません。</p>'}
@@ -680,6 +751,7 @@ async function rewardList(){
  `;
 
  $('#reward-refresh').onclick=rewardList;
+ loadStoreSales($('#store-sales'));
 
  mn.onclick=async e=>{
   const b=e.target;
@@ -737,7 +809,7 @@ async function rewardList(){
     return;
    }
 
-   alert('報酬を確定しました。');
+   alert('報酬と店舗売上を確定しました。');
    rewardList();
    return;
   }
