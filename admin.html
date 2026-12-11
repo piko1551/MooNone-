@@ -250,7 +250,8 @@ function reservationPriceLines(r){
   'コース料金：'+label(r.course_amount),
   '指名：'+(r.nomination_type||'未記録')+' ／ 指名料：'+label(r.nomination_fee),
   'オイル：'+(r.oil_type||'未記録')+' ／ オイル料金：'+label(r.oil_fee),
-  '予約時の合計：'+label(r.total_amount)
+  '予約時の合計：'+label(r.total_amount),
+  ...(r.discount_amount?['割引：'+(r.discount_reason||'')+' −'+yen(r.discount_amount),'割引後：'+yen(Number(r.total_amount)-Number(r.discount_amount))]:[])
  ];
 }
 
@@ -500,6 +501,7 @@ async function reservationFinalPriceForm(r){
  <button class="p" id="final-price-save">金額を確定する</button>
  <button type="button" class="alt" id="final-price-cancel">予約一覧に戻る</button></form>`;
  const f=$('#final-price-form'),save=$('#final-price-save'),msg=$('#final-price-message');
+ f.discount_amount.value=Number(r.discount_amount||0);f.discount_reason.value=r.discount_reason||"";
  const amount=()=>Number(r.total_amount)+Number(f.extension_fee.value)+Number(f.additional_fee.value)-Number(f.discount_amount.value);
  const showTotal=()=>{$('#final-amount').textContent='最終金額：'+yen(amount())};
  f.oninput=showTotal;
@@ -552,13 +554,14 @@ function storeSalesMetrics(rows){
   gross:total.gross+Number(r.gross_amount),
   reward:total.reward+Number(r.reward_amount),
   store:total.store+Number(r.store_amount),
+  discount:total.discount+Number(r.discount_amount||0),
   count:total.count+1
- }),{gross:0,reward:0,store:0,count:0});
+ }),{gross:0,reward:0,store:0,count:0,discount:0});
 }
 
 function storeSalesTotals(grossLabel,total){
  return [[grossLabel,yen(total.gross)],['キャスト報酬合計',yen(total.reward)],
-  ['店舗取り分',yen(total.store)],['施術件数',total.count+'件']];
+  ['店舗取り分',yen(total.store)],['施術件数',total.count+'件'],['店舗負担割引額',yen(total.discount)]];
 }
 
 async function loadStoreSales(section){
@@ -567,7 +570,7 @@ async function loadStoreSales(section){
  let cursor;
  for(;;){
   const query=sb.from('store_sales')
-   .select('reservation_id,therapist_id,service_date,gross_amount,reward_amount,store_amount,confirmed_at')
+   .select('reservation_id,therapist_id,service_date,gross_amount,reward_amount,store_amount,confirmed_at,discount_amount,discount_reason')
    .order('reservation_id').limit(pageSize);
   const {data,error}=await (cursor?query.gt('reservation_id',cursor):query);
   if(!section.isConnected)return;
@@ -598,7 +601,7 @@ async function loadStoreSales(section){
    <p>売上確定日時：${esc(formatJstDate(row.confirmed_at))}</p>
    <p>お客様の最終支払い金額：${yen(row.gross_amount)}</p>
    <p>キャスト報酬：${yen(row.reward_amount)}</p>
-   <p>店舗取り分：${yen(row.store_amount)}</p>
+   <p>店舗取り分：${yen(row.store_amount)}</p><p>店舗負担割引：${yen(row.discount_amount||0)} ${esc(row.discount_reason||'')}</p>
   </section>`
  ).join('')||'<p>店舗売上確定履歴はありません。</p>';
  section.querySelector('[role="status"]').outerHTML=`
