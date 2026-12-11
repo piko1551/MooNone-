@@ -397,15 +397,16 @@ function reservationForm(r){
     msg.textContent='先に出勤情報を登録してください。';
     return;
    }
-   if(shifts.length>1)throw new Error('同じ日の出勤情報が複数あります。出勤情報を確認してください。');
-   const shift=shifts[0],start=timeMin(shift.start_time);
-   let end=timeMin(shift.end_time);
-   if(end<=start)end+=1440;
+   
    const from=dayShift(date,-1),to=dayShift(date,1);
    const {data:reservations,error:reservationError}=await sb.from('reservations').select('id,work_date,start_time,end_time,start_day_offset,end_day_offset,status,hold_expires_at').eq('therapist_id',therapist).gte('work_date',from).lte('work_date',to);
    if(reservationError)throw reservationError;
    const existing=(reservations||[]).filter(x=>x.id!==r.id&&(x.status==='confirmed'||(x.status==='hold'&&x.hold_expires_at&&new Date(x.hold_expires_at)>new Date())));
    const course=Number(f.course_minutes.value),available=[];
+   for(const shift of shifts){
+   const start=timeMin(shift.start_time);
+   let end=timeMin(shift.end_time);
+   if(end<=start)end+=1440;
    for(let t=Math.ceil(start/15)*15;t+course<=end;t+=15){
     const free=existing.every(x=>{
      const diff=dateDifference(x.work_date,date);
@@ -415,7 +416,9 @@ function reservationForm(r){
     });
     if(free)available.push(t);
    }
-   timeSelect.innerHTML=available.length?available.map(t=>{
+   }
+   const uniqueAvailable=[...new Set(available)].sort((a,b)=>a-b);
+   timeSelect.innerHTML=uniqueAvailable.length?uniqueAvailable.map(t=>{
     const value=timeText(t),label=value+(t>=1440?'（翌日）':'');
     const selected=r.id&&value===String(r.start_time).slice(0,5)&&Number(r.start_day_offset||0)===Math.floor(t/1440);
     return `<option value="${t}" ${selected?'selected':''}>${label}</option>`;
