@@ -277,9 +277,8 @@ function makeSmsUrl(r){
  if(!phone)return '';
  const dateParts=String(r.work_date||'').split('-');
  const offset=Number(r.start_day_offset||0);
- const actualDate=new Date(Date.UTC(Number(dateParts[0]),Number(dateParts[1])-1,Number(dateParts[2])+offset));
- const dateLabel=dateParts.length===3?`${actualDate.getUTCMonth()+1}月${actualDate.getUTCDate()}日`:r.work_date;
- const smsTime=String(r.start_time||'').slice(0,5)+'〜'+String(r.end_time||'').slice(0,5)+(Number(r.end_day_offset||0)>offset?'（翌日）':'');
+ const dateLabel=dateParts.length===3?`${Number(dateParts[1])}月${Number(dateParts[2])}日`:r.work_date;
+ const smsTime=(offset?'翌':'')+String(r.start_time||'').slice(0,5)+'〜'+(Number(r.end_day_offset||0)>offset?'翌':'')+String(r.end_time||'').slice(0,5);
  const body=
 `MOONoneです。
 
