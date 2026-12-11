@@ -10,7 +10,7 @@ BEGIN
  IF p_start_time IS NULL OR p_start_time !~ '^([01]?[0-9]|2[0-3]):[0-5][0-9]$' THEN RAISE EXCEPTION 'invalid time'; END IF;
  v_ns:=split_part(p_start_time,':',1)::int*60+split_part(p_start_time,':',2)::int;
  IF v_ns%15<>0 THEN RAISE EXCEPTION 'invalid time'; END IF;
- IF p_work_date IS NULL OR p_work_date<v_today-CASE WHEN v_now::time < time '05:00' THEN 1 ELSE 0 END OR p_work_date>v_today+6 THEN RAISE EXCEPTION 'invalid date'; END IF;
+ IF p_work_date IS NULL OR p_work_date < (v_today - (CASE WHEN v_now::time < time '05:00' THEN 1 ELSE 0 END)) OR p_work_date>v_today+6 THEN RAISE EXCEPTION 'invalid date'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(p_therapist_id,0));
  DELETE FROM public.reservations WHERE status='hold' AND hold_expires_at<now()-interval '1 day';
  BEGIN
