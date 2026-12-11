@@ -296,6 +296,7 @@
 
       var busy = [];
       var busyReady = false;
+      var busyRequest = 0;
       var submitting = false;
 
       function shiftOf() {
@@ -394,6 +395,7 @@
 
       // 空き状況取得
       function loadBusy() {
+        var request = ++busyRequest;
         busyReady = false;
         busy = [];
         go.disabled = true;
@@ -416,12 +418,14 @@
           '&work_date=gte.' + fromDate +
           '&work_date=lte.' + toDate
         ).then(function (rows) {
+          if (request !== busyRequest || date !== dSel.value) return;
           busy = rows;
           busyReady = true;
           msg.textContent = '';
           draw();
 
         }).catch(function (e) {
+          if (request !== busyRequest || date !== dSel.value) return;
           busyReady = false;
           busy = [];
           draw();
