@@ -275,6 +275,7 @@
         }).join('') +
         '</select></label>' +
 
+        '<label>クーポン<select id="mr-coupon"><option value="">利用しない</option></select></label>' +
         '<label>ご希望の開始時間<select id="mr-time"></select></label>' +
 
         '<p class="mr-price" id="mr-price"></p>' +
@@ -300,6 +301,10 @@
       var go = body.querySelector('#mr-go');
       var msg = body.querySelector('#mr-msg');
 
+      var couponSel=body.querySelector('#mr-coupon'), coupons=[];
+      function selectedCoupon(){return coupons.find(function(c){return c.id===couponSel.value;});}
+      function refreshCoupons(){var prev=couponSel.value;couponSel.innerHTML='<option value="">利用しない</option>';coupons.filter(function(c){return (!c.start_on||c.start_on<=dSel.value)&&(!c.end_on||c.end_on>=dSel.value)&&c.discount_amount<=quoteOf().p_total_amount;}).forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.title+' −'+yen(c.discount_amount);couponSel.appendChild(o);});if(Array.from(couponSel.options).some(function(o){return o.value===prev;}))couponSel.value=prev;}
+      get('rpc/booking_coupons').then(function(rows){coupons=rows;refreshCoupons();draw();}).catch(function(){couponSel.options[0].textContent='利用しない（取得失敗）';});
       var busy = [];
       var busyReady = false;
       var busyRequest = 0;
@@ -381,7 +386,8 @@
       }
 
       function draw() {
-        price.textContent = '料金：' + yen(quoteOf().p_total_amount);
+        refreshCoupons();
+        price.textContent = '料金：' + yen(quoteOf().p_total_amount-(selectedCoupon()?.discount_amount||0));
 
         var list = slots();
 
@@ -452,6 +458,7 @@
       dSel.onchange = loadBusy;
       cSel.onchange = draw;
       oSel.onchange = draw;
+      couponSel.onchange=function(){price.textContent='料金：'+yen(quoteOf().p_total_amount-(selectedCoupon()?.discount_amount||0));};
 
       loadBusy();
 
@@ -471,7 +478,7 @@
         go.disabled = true;
         msg.textContent = 'お時間を仮押さえしています…';
 
-        fetch(CFG.url + '/rest/v1/rpc/create_hold', {
+        fetch(CFG.url + '/rest/v1/rpc/create_coupon_hold', {
           method: 'POST',
           headers: {
             apikey: CFG.anon,
@@ -481,7 +488,8 @@
             p_therapist_id: id,
             p_work_date: date,
             p_start_time: time,
-            p_course_minutes: cm
+            p_course_minutes: cm,
+            p_coupon_id: couponSel.value || null
           }, quote))
         }).then(function (r) {
           return r.text().then(function (raw) {
@@ -528,7 +536,8 @@
             '指名料：' + yen(saved.nomination_fee) + '\n' +
             'オイル：' + saved.oil_type + '\n' +
             'オイル料金：' + yen(saved.oil_fee) + '\n' +
-            '合計料金：' + yen(saved.total_amount) + '\n\n' +
+            (saved.discount_amount?'割引：'+saved.discount_reason+' −'+yen(saved.discount_amount)+'\n':'') +
+            '合計料金：' + yen(saved.total_amount-Number(saved.discount_amount||0)) + '\n\n' +
             'お名前をご記入のうえ、送信してください。';
 
           var href =
