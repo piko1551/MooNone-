@@ -215,9 +215,10 @@
 
       rows.forEach(function (r) {
         if (!seen[r.work_date]) {
-          seen[r.work_date] = 1;
-          days.push(r);
+          seen[r.work_date] = {work_date:r.work_date, shifts:[]};
+          days.push(seen[r.work_date]);
         }
+        seen[r.work_date].shifts.push(r);
       });
 
       if (!days.length) {
@@ -246,8 +247,7 @@
 
           return '<option value="' + esc(d.work_date) + '">' +
             (+p[1]) + '/' + (+p[2]) + '(' + W[dt.getDay()] + ')' +
-            '　出勤 ' + esc(d.start_time) + '〜' +
-            esc(d.end_time) + '</option>';
+            '　出勤 ' + d.shifts.map(function(sh){return esc(sh.start_time)+'〜'+esc(sh.end_time);}).join(' / ') + '</option>';
         }).join('') +
         '</select></label>' +
 
@@ -326,14 +326,9 @@
       }
 
       function slots() {
-        var sh = shiftOf();
-        if (!sh || !busyReady) return [];
-
-        var s = mins(sh.start_time);
-        var e = mins(sh.end_time);
+        var day = shiftOf();
+        if (!day || !busyReady) return [];
         var cm = Number(cSel.value);
-
-        if (e <= s) e += 1440;
 
         var now = jstNow();
         var nowDate = ymd(now);
@@ -345,6 +340,9 @@
         var earliest = nowRelative + LEAD_MIN;
         var out = [];
 
+        day.shifts.forEach(function(sh){
+        var s = mins(sh.start_time), e = mins(sh.end_time);
+        if(e <= s) e += 1440;
         for (var t = Math.ceil(s / 15) * 15;
              t + cm <= e;
              t += 15) {
@@ -372,8 +370,8 @@
 
           if (free) out.push(t);
         }
-
-        return out;
+        });
+        return Array.from(new Set(out)).sort(function(a,b){return a-b;});
       }
 
       function draw() {
