@@ -230,7 +230,7 @@ const A=['active','公開する','bool'];
 
 const T={
  news:{l:'最新情報',o:['posted_on',0],s:r=>r.posted_on+'　'+r.title,f:[['posted_on','日付','date'],['title','タイトル','text'],['body','本文','area'],A]},
- coupons:{l:'割引・クーポン',o:['sort',1],s:r=>r.title+'　'+(r.discount||''),f:[['title','タイトル','text'],['discount','割引内容(例 1,000円OFF)','text'],['body','詳細','area'],['code','クーポンコード','text'],['start_on','開始日(空=すぐ)','date'],['end_on','終了日(空=無期限)','date'],['sort','表示順(小さい順)','num'],A]},
+ coupons:{l:'割引・クーポン',o:['sort',1],s:r=>r.title+'　'+(r.discount||''),f:[['title','タイトル','text'],['discount','割引内容(例 1,000円OFF)','text'],['discount_amount','割引金額（円）','num'],['body','詳細','area'],['code','クーポンコード','text'],['start_on','開始日(空=すぐ)','date'],['end_on','終了日(空=無期限)','date'],['sort','表示順(小さい順)','num'],A]},
  schedule:{l:'出勤情報',o:['work_date',0],s:r=>r.work_date+'　'+nm(r.therapist_id)+'　'+r.start_time+'-'+r.end_time,f:[['work_date','日付','date'],['therapist_id','キャスト','th'],['start_time','開始時間','time'],['end_time','終了時間','time']]},
  therapists:{l:'キャスト一覧',o:['sort',1],s:r=>r.name+(r.active?'':'(非公開)'),f:[['name','名前','text'],['photo','写真','img'],['age','年齢','num'],['height','身長(cm)','num'],['bust','バスト','num'],['cup','カップ','text'],['waist','ウエスト','num'],['hip','ヒップ','num'],['categories','カテゴリー(カンマ区切り)','tags'],['x_url','XのURL','text'],['catch','キャッチコピー','text'],['hobby','趣味','text'],['specialty','得意な施術','text'],['food','好きな食べ物','text'],['prev_job','前のお仕事','text'],['kyun','男性にキュンとする瞬間','text'],['holiday','休みの日は何をしている?','text'],['message','本人からのメッセージ','area'],['manager_comment','店長のコメント','area'],['sample','サンプル表示','bool'],['sort','表示順(小さい順)','num'],A]},
  diary:{l:'写メ日記',o:['posted_at',0],s:r=>lt(r.posted_at).replace('T',' ')+'　'+nm(r.therapist_id)+'　'+r.title,f:[['therapist_id','キャスト','th'],['posted_at','投稿日時','dt'],['title','タイトル','text'],['body','本文','area'],['photo','写真','img'],A]},
@@ -324,7 +324,7 @@ async function reservationList(){
   $('#rf-count').textContent=`${filtered.length}件 / 全${rows.length}件`;
   table.innerHTML=filtered.map(r=>{
    const status=reservationStatus(r,now),sms=r.status==='confirmed'?makeSmsUrl(r):'';
-   const final=r.price_finalized_at?`<br>延長：${esc(r.extension_minutes)}分 ／ ${yen(r.extension_fee)}<br>追加料金：${yen(r.additional_fee)}<br><b>最終金額：${yen(r.final_amount)}</b>`:'';
+   const final=r.price_finalized_at?`<br>延長：${esc(r.extension_minutes)}分 ／ ${yen(r.extension_fee)}<br>追加料金：${yen(r.additional_fee)}<br>割引：${yen(r.discount_amount||0)} ${esc(r.discount_reason||'')}<br><b>最終金額：${yen(r.final_amount)}</b>`:'';
    return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br>${reservationPriceLines(r).map(esc).join('<br>')}${final}<br><i>${esc(status)}</i></span><span>
     ${!r.price_finalized_at?`<button data-re="${esc(r.id)}">編集</button>`:''}
     ${status==='金額確認待ち'&&r.total_amount!=null?`<button data-rf="${esc(r.id)}">金額を確認</button>`:''}
@@ -487,7 +487,7 @@ function reservationForm(r){
  loadSlots();
 }
 
-function reservationFinalPriceForm(r){
+async function reservationFinalPriceForm(r){
  const mn=$('#mn');
  mn.innerHTML=`<form id="final-price-form"><h2>予約の金額確認</h2>
  <p>${esc(r.work_date)}　${esc(reservationTimeLabel(r))} ／ ${esc(nm(r.therapist_id))} ／ ${esc(r.course_minutes)}分</p>
@@ -495,13 +495,20 @@ function reservationFinalPriceForm(r){
  <label>延長時間（分）<input name="extension_minutes" type="number" value="0" min="0" max="2147483647" step="1" required></label>
  <label>延長料金（円）<input name="extension_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
  <label>その他の追加料金（円）<input name="additional_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <fieldset><legend>割引</legend><select name="coupon"><option value="">手入力・割引なし</option></select><div style="display:flex;gap:8px"><input name="discount_amount" aria-label="割引金額" type="number" min="0" max="2147483647" step="1" value="0" required style="width:40%"><input name="discount_reason" placeholder="割引理由" style="width:60%"></div></fieldset>
  <p id="final-amount"></p><p id="final-price-message" class="m" role="status"></p>
  <button class="p" id="final-price-save">金額を確定する</button>
  <button type="button" class="alt" id="final-price-cancel">予約一覧に戻る</button></form>`;
  const f=$('#final-price-form'),save=$('#final-price-save'),msg=$('#final-price-message');
- const amount=()=>Number(r.total_amount)+Number(f.extension_fee.value)+Number(f.additional_fee.value);
+ const amount=()=>Number(r.total_amount)+Number(f.extension_fee.value)+Number(f.additional_fee.value)-Number(f.discount_amount.value);
  const showTotal=()=>{$('#final-amount').textContent='最終金額：'+yen(amount())};
  f.oninput=showTotal;
+ const {data:coupons,error:couponError}=await sb.from('coupons').select('id,title,discount_amount,start_on,end_on').eq('active',true);
+ if(!f.isConnected)return;
+ if(couponError)msg.textContent='クーポン取得失敗：手入力できます。';
+ const eligible=(coupons||[]).filter(c=>(!c.start_on||c.start_on<=r.work_date)&&(!c.end_on||c.end_on>=r.work_date));
+ eligible.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.title;f.coupon.appendChild(o)});
+ f.coupon.onchange=()=>{const c=eligible.find(c=>c.id===f.coupon.value);f.discount_amount.value=c?.discount_amount??0;f.discount_reason.value=c?.title||'';showTotal()};
  $('#final-price-cancel').onclick=reservationList;
  f.onsubmit=async e=>{
   e.preventDefault();
@@ -510,13 +517,14 @@ function reservationFinalPriceForm(r){
    msg.textContent='延長料金がある場合は延長時間を入力してください。';
    return;
   }
+  if(amount()<0){msg.textContent='割引金額が合計を超えています。';return;}
   if(!confirm('最終金額 '+yen(amount())+' で確定しますか？'))return;
   save.disabled=true;
   const {error}=await sb.rpc('admin_finalize_reservation_price',{
    p_reservation_id:r.id,p_expected_total:Number(r.total_amount),
    p_extension_minutes:Number(f.extension_minutes.value),
    p_extension_fee:Number(f.extension_fee.value),
-   p_additional_fee:Number(f.additional_fee.value)
+   p_additional_fee:Number(f.additional_fee.value),p_discount_amount:Number(f.discount_amount.value),p_discount_reason:f.discount_reason.value.trim()
   });
   if(!f.isConnected)return;
   if(error){
