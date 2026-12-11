@@ -199,7 +199,9 @@
     var body = sec.querySelector('#mr-body');
 
     var today = jstNow();
-    var from = ymd(today);
+    var first = new Date(today);
+    if(today.getHours()<5) first.setDate(first.getDate()-1);
+    var from = ymd(first);
     var end = new Date(today);
     end.setDate(end.getDate() + 6);
 
@@ -214,6 +216,10 @@
       var seen = {};
 
       rows.forEach(function (r) {
+        if(r.work_date < ymd(today)) {
+          var st=mins(r.start_time), en=mins(r.end_time);
+          if(en>st || en<=today.getHours()*60+today.getMinutes()) return;
+        }
         if (!seen[r.work_date]) {
           seen[r.work_date] = {work_date:r.work_date, shifts:[]};
           days.push(seen[r.work_date]);
