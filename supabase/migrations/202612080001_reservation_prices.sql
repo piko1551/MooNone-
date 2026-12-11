@@ -143,7 +143,7 @@ begin
 
   -- 引用済みリテラルから旧RPCの引数型（time/textなど）に解決する。
   execute format('select public.create_hold(p_therapist_id => %L, p_work_date => %L,
-    p_start_time => %L, p_course_minutes => %L)', p_therapist_id, p_work_date, p_start_time, p_course_minutes);
+    p_start_time => %L, p_course_minutes => %L)', p_therapist_id, p_work_date, to_char(p_start_time, 'HH24:MI'), p_course_minutes);
   saved := nullif(current_setting('moonone.reservation_price_result', true), '')::jsonb;
   perform set_config('moonone.reservation_price_request', '', true);
   perform set_config('moonone.reservation_price_result', '', true);
@@ -183,7 +183,7 @@ begin
   execute format('select public.admin_save_reservation(p_reservation_id => %L,
     p_therapist_id => %L, p_work_date => %L, p_start_time => %L, p_course_minutes => %L,
     p_customer_name => %L, p_customer_phone => %L, p_oil_type => %L)',
-    p_reservation_id, p_therapist_id, p_work_date, p_start_time, p_course_minutes,
+    p_reservation_id, p_therapist_id, p_work_date, to_char(p_start_time, 'HH24:MI'), p_course_minutes,
     p_customer_name, p_customer_phone, p_oil_type);
   saved := nullif(current_setting('moonone.reservation_price_result', true), '')::jsonb;
   perform set_config('moonone.reservation_price_request', '', true);
