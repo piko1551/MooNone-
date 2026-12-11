@@ -460,7 +460,7 @@
         var nextDay = tSel.options[tSel.selectedIndex].textContent.includes('（翌日）');
         var cm = Number(cSel.value);
         var p = date.split('-');
-        var dt = new Date(+p[0], +p[1] - 1, +p[2] + (nextDay ? 1 : 0));
+        var dt = new Date(+p[0], +p[1] - 1, +p[2]);
 
         var quote = quoteOf();
         submitting = true;
@@ -517,7 +517,7 @@
             'キャスト：' + name + '\n' +
             '希望日：' + (dt.getMonth() + 1) + '/' + dt.getDate() +
             '(' + W[dt.getDay()] + ')\n' +
-            '希望時間：' + time + '\n' +
+            '希望時間：' + (nextDay ? '翌' : '') + time + '\n' +
             'コース：' + cm + '分\n' +
             'コース料金：' + yen(saved.course_amount) + '\n' +
             '指名：' + saved.nomination_type + '\n' +
