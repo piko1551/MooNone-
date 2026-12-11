@@ -457,9 +457,10 @@
         if (!time || !busyReady || submitting) return;
 
         var date = dSel.value;
+        var nextDay = tSel.options[tSel.selectedIndex].textContent.includes('（翌日）');
         var cm = Number(cSel.value);
         var p = date.split('-');
-        var dt = new Date(+p[0], +p[1] - 1, +p[2]);
+        var dt = new Date(+p[0], +p[1] - 1, +p[2] + (nextDay ? 1 : 0));
 
         var quote = quoteOf();
         submitting = true;
@@ -514,7 +515,7 @@
             '【MOONone 予約希望】\n\n' +
             'お名前（ニックネーム可）：\n\n' +
             'キャスト：' + name + '\n' +
-            '希望日：' + (+p[1]) + '/' + (+p[2]) +
+            '希望日：' + (dt.getMonth() + 1) + '/' + dt.getDate() +
             '(' + W[dt.getDay()] + ')\n' +
             '希望時間：' + time + '\n' +
             'コース：' + cm + '分\n' +
