@@ -112,7 +112,7 @@ if(['home','today','therapists'].includes(page)){
  if(page==='therapists')$('#list').innerHTML=T.therapists.map(t=>card(t,{full:1},shop)).join('')||'<p class="empty">セラピスト情報は準備中です。<\/p>';
 }
 if(page==='home'){const n=(await load('news')).news.sort((a,b)=>b.date.localeCompare(a.date));$('#news').innerHTML=n.map(i=>`<article><time>${esc(i.date)}<\/time><h3>${esc(i.title)}<\/h3><p>${esc(i.body)}<\/p><\/article>`).join('')}
-if(page==='home'){const td=today(),c=(await load('coupons')).coupons.filter(x=>(!x.start_on||x.start_on<=td)&&(!x.end_on||x.end_on>=td));
+if(page==='home'){const td=today(),c=(await load('coupons')).coupons.filter(x=>x.active!==false&&(!x.start_on||x.start_on<=td)&&(!x.end_on||x.end_on>=td)); $('#cp').hidden=true; $('#coupons').innerHTML='';
  if(c.length){$('#cp').hidden=false;$('#coupons').innerHTML=c.map(x=>`<div class="card"><div class="info"><h3>${esc(x.title)}<\/h3><div class="time">${esc(x.discount)}<\/div>${x.body?`<p>${esc(x.body)}<\/p>`:''}${x.code?`<div class="tag">コード: ${esc(x.code)}<\/div>`:''}${x.end_on?`<div class="note">〜${esc(x.end_on)}<\/div>`:''}<\/div><\/div>`).join('')}}
 if(page==='home'||page==='diary'){const[T,Dy]=await Promise.all([load('therapists'),load('diary')]),tm=Object.fromEntries(T.therapists.map(t=>[t.id,t])),l=Dy.diary.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
  $('#diary').innerHTML=(page==='home'?l.slice(0,1):l).map(d=>dyHTML(d,tm)).join('')||'<p class="empty">写メ日記は準備中です。<\/p>'}
