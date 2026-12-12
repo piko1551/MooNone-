@@ -63,7 +63,9 @@ document.body.insertAdjacentHTML('afterbegin',`<header><div class="bar"><a class
 <nav id="nav">${MENU.map(m=>`<a href="${m[0]}"${location.pathname.endsWith(m[0])?' aria-current="page"':''}>${m[1]}<\/a>`).join('')}<\/nav><\/div><\/header>`);
 document.body.insertAdjacentHTML('beforeend','<footer><span class="logo">MOONone<\/span>© MOONone<\/footer>');
 const b=$('.burger'),nav=$('#nav');b.onclick=()=>{const o=nav.classList.toggle('open');b.setAttribute('aria-expanded',o)};
-const today=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
+const today=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+const shiftTime=e=>String(e.start).slice(0,5)+'〜'+(String(e.end).slice(0,5)<String(e.start).slice(0,5)?'翌':'')+String(e.end).slice(0,5);
+const groupShifts=rows=>{const groups=new Map();rows.sort((a,b)=>a.start.localeCompare(b.start)).forEach(e=>{const k=String(e.therapistId);if(!groups.has(k))groups.set(k,{...e,times:[]});groups.get(k).times.push(shiftTime(e));});return [...groups.values()];};
 const fd=d=>{const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
 const dk=(s,dayAt)=>{const m=/^TODAY(?:\+(\d+))?$/.exec(s);if(!m)return s;if(dayAt)return dayAt(+m[1]||0);const x=new Date();x.setDate(x.getDate()+(+m[1]||0));return fd(x)};
 const fdt=s=>{const d=new Date(s);if(isNaN(d))return'';const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())};
@@ -94,8 +96,8 @@ if(weekly){
  const tm=new Map(T.therapists.map(t=>[String(t.id),t]));
  const shifts=S.entries.map(e=>({...e,date:dk(e.date,i=>days[i]?.date),cast:tm.get(String(e.therapistId))}));
  weekly.innerHTML=days.map(({date,weekday},i)=>{
-  const cards=shifts.filter(e=>e.date===date&&e.cast).sort((a,b)=>a.start.localeCompare(b.start))
-   .map(e=>card(e.cast,{time:e.start+' - '+e.end},shop)).join('');
+  const cards=groupShifts(shifts.filter(e=>e.date===date&&e.cast))
+   .map(e=>card(e.cast,{time:e.times.join(' / ')},shop)).join('');
   return `<section class="sec"><div class="head"><h2>${i===0?'<span>本日の出勤</span><br>':''}<time datetime="${date}">${date.replace(/-/g,'/')}(${weekday})</time></h2></div>${cards?`<div class="grid">${cards}</div>`:'<p class="empty">出勤予定はありません</p>'}</section>`;
  }).join('');
  const midnight=new Date(first);
@@ -105,8 +107,8 @@ if(weekly){
 }
 if(['home','today','therapists'].includes(page)){
  const [T,S]=await Promise.all([load('therapists'),load('schedule')]),td=today(),tm=Object.fromEntries(T.therapists.map(t=>[t.id,t]));
- const work=S.entries.filter(e=>dk(e.date)===td&&tm[e.therapistId]).sort((a,b)=>a.start.localeCompare(b.start));
- const tc=e=>card(tm[e.therapistId],{time:e.start+' - '+e.end},shop),none='<p class="empty">本日の出勤情報はありません(セラピスト準備中)。<\/p>';
+ const work=groupShifts(S.entries.filter(e=>dk(e.date)===td&&tm[e.therapistId]));
+ const tc=e=>card(tm[e.therapistId],{time:e.times.join(' / ')},shop),none='<p class="empty">本日の出勤情報はありません(セラピスト準備中)。<\/p>';
  if(page==='home'){$('#today').innerHTML=work.slice(0,4).map(tc).join('')||none;$('#list').innerHTML=T.therapists.slice(0,4).map(t=>card(t,{},shop)).join('')||'<p class="empty">セラピスト情報は準備中です。<\/p>'}
  if(page==='today'){$('#date').textContent=td.replace(/-/g,'/');$('#today').innerHTML=work.map(tc).join('')||none}
  if(page==='therapists')$('#list').innerHTML=T.therapists.map(t=>card(t,{full:1},shop)).join('')||'<p class="empty">セラピスト情報は準備中です。<\/p>';
@@ -120,7 +122,7 @@ if(page==='profile'){const id=window.__PID||new URLSearchParams(location.search)
  if(!t){box.innerHTML='<p class="empty">セラピストが見つかりません。<\/p>'}else{document.title=t.name.replace(/\(.*\)/,'')+' | MOONone';
  const tm={[t.id]:t},x=t.xUrl||shop.xUrl,tags=(t.categories||[]).map(c=>`<span class="tag">${esc(c)}<\/span>`).join(''),W='日月火水木金土',
  qa=[['趣味','hobby'],['得意な施術','specialty'],['好きな食べ物','food'],['前のお仕事','prev_job'],['男性にキュンとする瞬間','kyun'],['休みの日は何をしている?','holiday']].map(([q,k])=>`<div class="qa"><h4>${q}<\/h4><p>${v(t[k])}<\/p><\/div>`).join(''),
- wk=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()+i);const e=S.entries.find(e=>e.therapistId===t.id&&dk(e.date)===fd(d));return `<tr><td>${d.getMonth()+1}/${d.getDate()}(${W[d.getDay()]})<\/td><td>${e?esc(e.start)+'〜'+esc(e.end):'-'}<\/td><\/tr>`}).join(''),
+ wk=[...Array(7)].map((_,i)=>{const d=new Date(today()+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+i);const date=d.toISOString().slice(0,10),entries=S.entries.filter(e=>String(e.therapistId)===String(t.id)&&dk(e.date)===date).sort((a,b)=>a.start.localeCompare(b.start));return `<tr><td>${d.getUTCMonth()+1}/${d.getUTCDate()}(${W[d.getUTCDay()]})<\/td><td>${entries.length?entries.map(e=>esc(shiftTime(e))).join(' / '):'-'}<\/td><\/tr>`}).join(''),
  dy=Dy.diary.filter(d=>d.therapistId===t.id).sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,3).map(d=>dyHTML(d,tm)).join('');
  box.innerHTML=`<div class="pf"><div class="ph">${t.photo?`<img src="${esc(t.photo)}" alt="${esc(t.name)}">`:MOON}<a class="x" href="${esc(x)}" target="_blank" rel="noopener" aria-label="X">X<\/a><\/div><div><h1 class="page">${nm(t)}${t.sample?'<span class="sample">サンプル<\/span>':''}<\/h1>${t.catch?`<h2 class="catch">${esc(t.catch)}<\/h2>`:''}<p>${t.age!=null?'年齢：'+esc(t.age)+'歳<br>':''}${sizes(t)}<\/p><div>${tags}<\/div><\/div><\/div>
  ${qa}<div class="qa msg"><h4>${nm(t)}からのメッセージ<\/h4><p>${v(t.message)}<\/p><\/div><div class="qa msg"><h4>店長のコメント<\/h4><p>${v(t.manager_comment)}<\/p><\/div>
