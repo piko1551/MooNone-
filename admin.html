@@ -384,7 +384,11 @@ function reservationForm(r){
   const course=savedPrice?r.course_amount:courseFees[cm],oilFee=savedPrice?r.oil_fee:oil[1];
   const fee=savedPrice?r.nomination_fee:nominationFee,total=savedPrice?r.total_amount:course+fee+oilFee;
   $('#rend').innerHTML='コース料金：'+yen(course)+'<br>本指名料：'+yen(fee)+'<br>オイル料金：'+yen(oilFee);
-  $('#rtotal').textContent='合計：'+yen(total);
+  const discount=Number(r.discount_amount||0);
+  if(discount){
+   $('#rend').innerHTML+='<br>割引前合計：'+yen(total)+'<br>割引：'+esc(r.discount_reason||'')+' −'+yen(discount);
+  }
+  $('#rtotal').textContent=(discount?'割引後合計：':'合計：')+yen(total-discount);
  }
  async function loadSlots(){
   busyReady=false;save.disabled=true;timeSelect.innerHTML='<option value="">空き時間を確認中…</option>';msg.textContent='';
