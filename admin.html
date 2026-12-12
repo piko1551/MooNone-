@@ -230,7 +230,7 @@ const A=['active','公開する','bool'];
 
 const T={
  news:{l:'最新情報',o:['posted_on',0],s:r=>r.posted_on+'　'+r.title,f:[['posted_on','日付','date'],['title','タイトル','text'],['body','本文','area'],A]},
- coupons:{l:'割引・クーポン',o:['sort',1],s:r=>r.title+'　'+(r.discount||''),f:[['title','タイトル','text'],['discount','割引内容(例 1,000円OFF)','text'],['discount_amount','割引金額（円）','num'],['body','詳細','area'],['code','クーポンコード','text'],['start_on','開始日(空=すぐ)','date'],['end_on','終了日(空=無期限)','date'],['sort','表示順(小さい順)','num'],A]},
+ coupons:{l:'割引・クーポン',o:['sort',1],s:r=>r.title+'　'+(r.discount||''),f:[['title','タイトル','text'],['discount','割引内容(例 1,000円OFF)','text'],['discount_amount','割引金額（円）','num'],['body','詳細','area'],['code','クーポンコード','text'],['start_on','掲載開始日(空=すぐ)','date'],['end_on','掲載終了日(空=無期限)','date'],['use_start_on','使用開始日(空=制限なし)','date'],['use_end_on','使用終了日(空=無期限)','date'],['sort','表示順(小さい順)','num'],A]},
  schedule:{l:'出勤情報',o:['work_date',0],s:r=>r.work_date+'　'+nm(r.therapist_id)+'　'+r.start_time+'-'+r.end_time,f:[['work_date','日付','date'],['therapist_id','キャスト','th'],['start_time','開始時間','time'],['end_time','終了時間','time']]},
  therapists:{l:'キャスト一覧',o:['sort',1],s:r=>r.name+(r.active?'':'(非公開)'),f:[['name','名前','text'],['photo','写真','img'],['age','年齢','num'],['height','身長(cm)','num'],['bust','バスト','num'],['cup','カップ','text'],['waist','ウエスト','num'],['hip','ヒップ','num'],['categories','カテゴリー(カンマ区切り)','tags'],['x_url','XのURL','text'],['catch','キャッチコピー','text'],['hobby','趣味','text'],['specialty','得意な施術','text'],['food','好きな食べ物','text'],['prev_job','前のお仕事','text'],['kyun','男性にキュンとする瞬間','text'],['holiday','休みの日は何をしている?','text'],['message','本人からのメッセージ','area'],['manager_comment','店長のコメント','area'],['sample','サンプル表示','bool'],['sort','表示順(小さい順)','num'],A]},
  diary:{l:'写メ日記',o:['posted_at',0],s:r=>lt(r.posted_at).replace('T',' ')+'　'+nm(r.therapist_id)+'　'+r.title,f:[['therapist_id','キャスト','th'],['posted_at','投稿日時','dt'],['title','タイトル','text'],['body','本文','area'],['photo','写真','img'],A]},
@@ -509,10 +509,10 @@ async function reservationFinalPriceForm(r){
  const amount=()=>Number(r.total_amount)+Number(f.extension_fee.value)+Number(f.additional_fee.value)-Number(f.discount_amount.value);
  const showTotal=()=>{$('#final-amount').textContent='最終金額：'+yen(amount())};
  f.oninput=showTotal;
- const {data:coupons,error:couponError}=await sb.from('coupons').select('id,title,discount_amount,start_on,end_on').eq('active',true);
+ const {data:coupons,error:couponError}=await sb.from('coupons').select('id,title,discount_amount,use_start_on,use_end_on').eq('active',true);
  if(!f.isConnected)return;
  if(couponError)msg.textContent='クーポン取得失敗：手入力できます。';
- const eligible=(coupons||[]).filter(c=>(!c.start_on||c.start_on<=r.work_date)&&(!c.end_on||c.end_on>=r.work_date));
+ const eligible=(coupons||[]).filter(c=>(!c.use_start_on||c.use_start_on<=r.work_date)&&(!c.use_end_on||c.use_end_on>=r.work_date));
  eligible.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.title;f.coupon.appendChild(o)});
  f.coupon.onchange=()=>{const c=eligible.find(c=>c.id===f.coupon.value);f.discount_amount.value=c?.discount_amount??0;f.discount_reason.value=c?.title||'';showTotal()};
  $('#final-price-cancel').onclick=reservationList;
