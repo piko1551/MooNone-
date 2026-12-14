@@ -442,16 +442,7 @@
 
           console.error('[MOONone public_busy error]', e);
 
-          msg.innerHTML =
-            '<div class="mr-err">' +
-            '空き状況の取得に失敗しました。\n' +
-            'HTTP：' + esc(e.status || '不明') + '\n' +
-            'コード：' + esc(e.code || '不明') + '\n' +
-            'メッセージ：' + esc(e.message || '不明') + '\n' +
-            '詳細：' + esc(e.details || 'なし') + '\n' +
-            '補足：' + esc(e.hint || 'なし') + '\n' +
-            '応答：' + esc(e.response || 'なし') +
-            '</div>';
+          msg.textContent = '空き状況を取得できませんでした。再読み込みしてください。';
         });
       }
 
@@ -475,6 +466,7 @@
 
         var quote = quoteOf();
         submitting = true;
+        [dSel,cSel,oSel,couponSel,tSel].forEach(function(el){el.disabled=true;});
         go.disabled = true;
         msg.textContent = 'お時間を仮押さえしています…';
 
@@ -568,10 +560,11 @@
           ].join('\n');
 
           msg.innerHTML =
-            '<div class="mr-err">' + esc(detail) + '</div>';
+            '<div class="mr-err">予約を作成できませんでした。空き状況を再確認してください。</div>';
 
           submitting = false;
-          draw();
+          [dSel,cSel,oSel,couponSel,tSel].forEach(function(el){el.disabled=false;});
+          loadBusy();
         });
       };
     }
