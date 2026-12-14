@@ -609,7 +609,7 @@ async function loadStoreSales(section){
   </section>`
  ).join('')||'<p>店舗売上確定履歴はありません。</p>';
  section.querySelector('[role="status"]').outerHTML=`
-  <p class="sms-help">日本時間の施術開始日で、確定済みの売上を集計します。</p>
+  <p class="sms-help">出勤日（営業日）を基準に、確定済みの売上を集計します。</p>
   <div role="group" aria-label="店舗売上の集計期間" style="display:flex;gap:8px;margin:8px 0">
    <button type="button" class="p" data-store-period="today" aria-pressed="false" style="flex:1">本日</button>
    <button type="button" class="p" data-store-period="month" aria-pressed="true" style="flex:1">今月</button>
