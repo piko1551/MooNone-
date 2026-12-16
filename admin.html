@@ -248,7 +248,7 @@ function reservationPriceLines(r){
  const label=value=>value==null?'未記録':yen(value);
  return [
   'コース料金：'+label(r.course_amount),
-  '指名：'+(r.nomination_type||'未記録')+' ／ 指名料：'+label(r.nomination_fee),
+  '指名：'+(r.nomination_type==='本指名'?'一律':r.nomination_type||'未記録')+' ／ 指名料：'+label(r.nomination_fee),
   'オイル：'+(r.oil_type||'未記録')+' ／ オイル料金：'+label(r.oil_fee),
   '予約時の合計：'+label(r.total_amount),
   ...(r.discount_amount?['割引：'+(r.discount_reason||'')+' −'+yen(r.discount_amount),'割引後：'+yen(Number(r.total_amount)-Number(r.discount_amount))]:[])
@@ -366,7 +366,7 @@ function reservationForm(r){
  <label>キャスト<select name="therapist_id" required>${TH.map(t=>`<option value="${esc(t.id)}" ${t.id===r.therapist_id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></label>
  <label>予約日<input name="work_date" type="date" required value="${esc(r.work_date||dateText())}"></label>
  <label>コース<select name="course_minutes">${courseOptions.map(n=>`<option value="${n}" ${Number(r.course_minutes||60)===n?'selected':''}>${n}分　${yen(courseFees[n])}</option>`).join('')}</select></label>
- <label>指名<input value="本指名　${yen(nominationFee)}" disabled></label>
+ <label>指名<input value="指名料　${yen(nominationFee)}" disabled></label>
  <label>オイル<select name="oil_type">${oilOptions.map(o=>`<option value="${o[0]}" ${(r.oil_type||'ノーマルオイル')===o[0]?'selected':''}>${o[0]}　${o[1]?'+'+yen(o[1]):'無料'}</option>`).join('')}</select></label>
  <label>開始時間<select name="start_time" required><option value="">出勤情報を読み込み中…</option></select></label>
  <label>お客様名（ニックネーム可）<input name="customer_name" required value="${esc(r.customer_name||'')}"></label>
@@ -383,7 +383,7 @@ function reservationForm(r){
    r.nomination_type==='本指名'&&r.course_amount!=null&&r.nomination_fee!=null&&r.oil_fee!=null&&r.total_amount!=null;
   const course=savedPrice?r.course_amount:courseFees[cm],oilFee=savedPrice?r.oil_fee:oil[1];
   const fee=savedPrice?r.nomination_fee:nominationFee,total=savedPrice?r.total_amount:course+fee+oilFee;
-  $('#rend').innerHTML='コース料金：'+yen(course)+'<br>本指名料：'+yen(fee)+'<br>オイル料金：'+yen(oilFee);
+  $('#rend').innerHTML='コース料金：'+yen(course)+'<br>指名料：'+yen(fee)+'<br>オイル料金：'+yen(oilFee);
   const discount=Number(r.discount_amount||0);
   if(discount){
    $('#rend').innerHTML+='<br>割引前合計：'+yen(total)+'<br>割引：'+esc(r.discount_reason||'')+' −'+yen(discount);
@@ -819,12 +819,12 @@ async function rewardList(){
 
    const oil=oilRewards[oilType];
    const amount=base+nomination+oil;
-   const breakdown='基本報酬 '+base+'円 / 本指名 '+nomination+'円 / '+oilType+' '+oil+'円';
+   const breakdown='基本報酬 '+base+'円 / 指名料 '+nomination+'円 / '+oilType+' '+oil+'円';
 
    if(!confirm(
     nm(r.therapist_id)+' の報酬を自動計算しました。\n\n'+
     '基本報酬：'+yen(base)+'\n'+
-    '本指名バック：'+yen(nomination)+'\n'+
+    '指名バック：'+yen(nomination)+'\n'+
     'オイルバック：'+yen(oil)+'\n'+
     '合計：'+yen(amount)+'\n\n'+
     'この金額で確定しますか？'
