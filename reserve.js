@@ -265,7 +265,7 @@
         '</select></label>' +
 
         '<label>指名</label>' +
-        '<p class="mr-small">本指名　' + yen(NOMINATION_FEE) + '</p>' +
+        '<p class="mr-small">指名料　' + yen(NOMINATION_FEE) + '</p>' +
 
         '<label>オイル<select id="mr-oil">' +
         OILS.map(function (o, i) {
@@ -281,7 +281,7 @@
         '<p class="mr-price" id="mr-price"></p>' +
 
         '<p class="mr-small">' +
-        '※料金はコース料金・本指名料・オイル料金の合計です。</p>' +
+        '※料金はコース料金・指名料・オイル料金の合計です。</p>' +
 
         '<button class="btn" id="mr-go" type="button" style="margin-top:16px">' +
         'この内容でSMSを作成</button>' +
@@ -524,7 +524,7 @@
             '希望時間：' + (nextDay ? '翌' : '') + time + '\n' +
             'コース：' + cm + '分\n' +
             'コース料金：' + yen(saved.course_amount) + '\n' +
-            '指名：' + saved.nomination_type + '\n' +
+            '指名：一律\n' +
             '指名料：' + yen(saved.nomination_fee) + '\n' +
             'オイル：' + saved.oil_type + '\n' +
             'オイル料金：' + yen(saved.oil_fee) + '\n' +
