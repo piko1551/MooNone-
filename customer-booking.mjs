@@ -5,7 +5,9 @@ const notice=el('notice'),details=el('details'),actions=el('actions'),cancel=el(
 const panel=el('change-panel'),open=el('change-open'),fields=el('change-fields'),date=el('change-date'),slot=el('change-time'),save=el('change-save'),back=el('change-back'),discountLimit=el('discount-limit');
 const controls=[cancel,reload,open,date,slot,save,back];
 const token=readBookingToken(location.hash);
-let api,pending=false,mayCancel=false,mayChange=false,invalidated=false,available=[];
+let api,pending=false,mayCancel=false,mayChange=false,invalidated=false,available=[],currentSummary=null;
+const smsPanel=el('store-notice'),smsLink=el('store-sms'),smsHint=el('store-sms-hint');
+const STORE_SMS="07055755034";
 const abort=new AbortController();
 const yen=value=>Number.isFinite(Number(value))&&value!==null?Number(value).toLocaleString('ja-JP')+'円':'未記録';
 const time=(value,offset)=>(Number(offset||0)?'翌日 ':'')+String(value||'').slice(0,5);
@@ -13,7 +15,28 @@ const minuteText=m=>(m>=1440?'翌日 ':'')+String(Math.floor(m%1440/60)).padStar
 function show(message){if(!invalidated)notice.textContent=message;}
 function clearOptions(){available=[];fields.hidden=true;open.hidden=false;date.replaceChildren();slot.replaceChildren();}
 function clearActions(){mayCancel=mayChange=false;actions.hidden=panel.hidden=true;clearOptions();}
-function clearBooking(){clearActions();details.hidden=true;booking.replaceChildren();}
+function clearSms(){smsPanel.hidden=true;smsLink.removeAttribute('href');}
+function bookingTime(data){return String(data.work_date)+' '+time(data.start_time,data.start_day_offset);}
+function notifyStore(kind,after,before=null,launch=false){
+  if(invalidated||!after||after.status!=='confirmed')return;
+  const cancelRequest=kind==='cancel';
+  const lines=[
+    cancelRequest?'【MOONone キャンセル申請】':'【MOONone 予約日時変更】',
+    '', 'お名前（ニックネーム可）：', '',
+    'キャスト：'+String(after.therapist_name??''),
+    ...(cancelRequest?['予約日時：'+bookingTime(after)]:['変更前：'+bookingTime(before),'変更後：'+bookingTime(after)]),
+    'コース：'+String(after.course_minutes)+'分',
+    cancelRequest?'サイトからキャンセルを申請しました（店舗の承認待ちです）。':'サイトで予約日時を変更しました。',
+    '', 'お名前をご記入のうえ、送信してください。'
+  ];
+  const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const href='sms:'+STORE_SMS+(ios?'&':'?')+'body='+encodeURIComponent(lines.join('\n'));
+  smsLink.href=href;
+  smsHint.textContent='店舗に'+(cancelRequest?'キャンセル申請':'日時変更')+'を連絡するSMSです。内容とお名前を確認して送信してください。SMSは自動送信されません。';
+  smsPanel.hidden=false;
+  if(launch){try{location.href=href}catch{/* Manual link remains available. */}}
+}
+function clearBooking(){clearActions();clearSms();currentSummary=null;details.hidden=true;booking.replaceChildren();}
 function invalidate(){
   invalidated=true;abort.abort();clearBooking();reload.hidden=true;
   controls.forEach(b=>b.disabled=true);
@@ -43,7 +66,9 @@ function render(data){
   details.hidden=false;
   mayCancel=data.can_request_cancel===true&&state!=='pending';
   mayChange=data.can_change===true&&state!=='pending';
+  currentSummary=data;
   actions.hidden=!mayCancel;panel.hidden=!mayChange;discountLimit.hidden=!(discount>0);
+  if(state==='pending')notifyStore('cancel',data);
 }
 async function rpc(name,args={}){
   if(invalidated)throw new Error('Link changed');
@@ -74,11 +99,13 @@ async function refresh(){
 }
 cancel.addEventListener('click',async()=>{
   if(pending||invalidated||!mayCancel||!window.confirm('キャンセルを申請しますか？ 店舗の承認までは予約が維持されます。'))return;
-  lock(true);clearActions();
+  const previous=currentSummary;
+  lock(true);clearActions();clearSms();
   try{
     const result=await rpc('customer_request_booking_cancellation');
     if(result?.cancellation_state!=='pending')throw new Error('Unexpected');
     show('キャンセル申請中です。店舗の承認をお待ちください。');
+    notifyStore('cancel',previous,null,true);
   }catch{show('申請結果を確認できません。最新の状況を確認してください。');}
   finally{lock(false);}
 });
@@ -119,6 +146,7 @@ back.addEventListener('click',()=>{if(!pending&&!invalidated){clearOptions();sho
 save.addEventListener('click',async()=>{
   const target=selected();
   if(pending||invalidated||!mayChange||!target||!window.confirm(target.work_date+' '+minuteText(target.start_minute)+' に変更しますか？'))return;
+  const previous=currentSummary;
   lock(true);clearBooking();
   try{
     const response=await rpc('customer_change_booking',{p_work_date:target.work_date,p_start_minute:target.start_minute});
@@ -127,7 +155,10 @@ save.addEventListener('click',async()=>{
     render(current);
     const start=String(current.start_time||'').split(':');
     const currentMinute=Number(current.start_day_offset||0)*1440+Number(start[0])*60+Number(start[1]);
-    if(current.status==='confirmed'&&current.work_date===target.work_date&&currentMinute===target.start_minute)show('予約日時を変更しました。');
+    if(current.status==='confirmed'&&current.work_date===target.work_date&&currentMinute===target.start_minute){
+      show('予約日時を変更しました。');
+      notifyStore('change',current,previous,true);
+    }
     else show('最新の予約状況をご確認ください。');
   }catch{clearBooking();show('変更結果を確認できません。最新の状況を確認してください。');}
   finally{lock(false);}
