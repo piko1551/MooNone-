@@ -1,0 +1,4 @@
+.request{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}
+.request h3{margin:0;overflow-wrap:anywhere}.request p{margin:8px 0;overflow-wrap:anywhere}
+.request button{margin-top:8px}.request .approve{background:#765c45}
+.notice{min-height:2em;overflow-wrap:anywhere}

@@ -4,8 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
 <title>MOONone 管理</title>
+<link rel="stylesheet" href="admin-cancellation.css">
 <style>
+#candidate-cancellations{background:white;border:1px solid var(--line);padding:12px;margin-top:12px}#candidate-cancellations button{font:inherit;padding:10px;border:1px solid #bbb;background:white;border-radius:8px;min-height:44px}#candidate-cancellations .approve{background:var(--ink);color:white}
 :root{--ink:#1d1b22;--gold:#a9863f;--mist:#f4f8fb;--line:#e6e0d2}
 *{box-sizing:border-box}
 body{margin:0;background:var(--mist);color:var(--ink);font:15px/1.6 "Hiragino Sans","Noto Sans JP",sans-serif}
@@ -215,11 +218,12 @@ with check (bucket_id = 'photos' and public.is_admin());
 <script>
 const C=window.MOON_CONFIG||{},$=s=>document.querySelector(s),app=$('#app'),pad=n=>String(n).padStart(2,'0');
 const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-if(!C.url||/YOUR-/.test(C.url)){
+if(location.origin!=="https://piko1551.github.io"||location.pathname!=="/MooNone-/admin.html"||C.url!=="https://zrheibaczldgsiniimgq.supabase.co"||!C.anon){
  app.innerHTML='<div class="box"><h1>初期設定</h1><p>Supabase の設定を確認してください。</p></div>';
  throw 0;
 }
 const sb=supabase.createClient(C.url,C.anon);
+const stageModules=Promise.all([import('./booking-link.mjs'),import('./admin-cancellation.mjs')]);
 let TH=[],tab='news';
 const nm=id=>(TH.find(t=>t.id===id)||{}).name||'?';
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -296,6 +300,24 @@ ${reservationPriceLines(r).join('\n')}
  return 'sms:'+phone+'&body='+encodeURIComponent(body);
 }
 
+async function preparePrivateSms(r,container,button){
+ if(!container.isConnected||button.disabled)return;
+ if(!confirm('お客様専用URLを発行します。再発行すると以前のURLは無効になります。よろしいですか？'))return;
+ button.disabled=true;
+ const result=document.createElement('p');result.setAttribute('role','status');result.textContent='専用URLを発行中…';
+ container.querySelector('[data-candidate-sms-result]')?.remove();
+ result.dataset.candidateSmsResult='true';container.append(result);
+ try{
+  const [{prepareConfirmationSms}]=await stageModules;
+  const uri=await prepareConfirmationSms({rpc:(name,args)=>sb.rpc(name,args),reservationId:r.id,existingSms:makeSmsUrl(r),
+   page:new URL('./customer-booking.html',location.href).href});
+  if(!container.isConnected)return;
+  result.textContent='SMS本文を作成しました。SMS画面で内容を確認して送信してください。';
+  const a=document.createElement('a');a.className='sms-open';a.href=uri;a.textContent='SMS画面を開く';
+  result.append(a);
+ }catch{result.textContent='専用URLの発行を確認できません。予約は保存済みです。再発行前に状況をご確認ください。';}
+ finally{if(button.isConnected)button.disabled=false;}
+}
 async function reservationList(){
  const mn=$('#mn');
  mn.innerHTML='<h2>予約管理</h2><p>読み込み中…</p>';
@@ -305,8 +327,8 @@ async function reservationList(){
   $('#rnew').onclick=()=>reservationForm({});
   return;
  }
- const rows=data||[];
- mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button>
+ let rows=data||[];
+ mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button><button class="alt" id="reservation-refresh">予約一覧を更新</button><section id="candidate-cancellations"></section>
  <section class="row" style="display:block;margin-top:14px">
  <label>開始日<input id="rf-from" type="date"></label>
  <label>終了日<input id="rf-to" type="date"></label>
@@ -314,6 +336,7 @@ async function reservationList(){
  <button type="button" class="alt" id="rf-clear">絞り込み解除</button><p id="rf-count"></p></section>
  <div id="reservation-rows"></div>`;
  $('#rnew').onclick=()=>reservationForm({});
+ $('#reservation-refresh').onclick=reservationList;
  const table=$('#reservation-rows');
  let statusTimer;
  const render=()=>{
@@ -329,7 +352,7 @@ async function reservationList(){
    return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br>${reservationPriceLines(r).map(esc).join('<br>')}${final}<br><i>${esc(status)}</i></span><span>
     ${!r.price_finalized_at?`<button data-re="${esc(r.id)}">編集</button>`:''}
     ${status==='金額確認待ち'&&r.total_amount!=null?`<button data-rf="${esc(r.id)}">金額を確認</button>`:''}
-    ${sms?`<a class="sms-open" href="${esc(sms)}">予約確定SMS</a>`:''}
+    ${sms&&status==='確定'?`<button data-private-sms="${esc(r.id)}">専用URL付きSMSを作成</button>`:''}
     <button data-rd="${esc(r.id)}">削除</button></span></div>`;
   }).join('')||'<p>該当する予約はありません。</p>';
   const next=rows.reduce((earliest,r)=>{
@@ -342,10 +365,11 @@ async function reservationList(){
  ['rf-from','rf-to','rf-therapist'].forEach(id=>$('#'+id).addEventListener('change',render));
  $('#rf-clear').onclick=()=>{$('#rf-from').value='';$('#rf-to').value='';$('#rf-therapist').value='';render()};
  $('#reservation-rows').onclick=async e=>{
-  const b=e.target,id=b.dataset.re||b.dataset.rf||b.dataset.rd;if(!id)return;
+  const b=e.target,id=b.dataset.privateSms||b.dataset.re||b.dataset.rf||b.dataset.rd;if(!id)return;
   const r=rows.find(x=>String(x.id)===id);
   if(!r)return;
-  if(b.dataset.re){clearTimeout(statusTimer);reservationForm(r)}
+  if(b.dataset.privateSms){await preparePrivateSms(r,b.parentElement,b)}
+  else if(b.dataset.re){clearTimeout(statusTimer);reservationForm(r)}
   else if(b.dataset.rf){clearTimeout(statusTimer);reservationFinalPriceForm(r)}
   else if(b.dataset.rd&&confirm('この予約を削除しますか？')){
    const {error}=await sb.from('reservations').delete().eq('id',id);
@@ -353,6 +377,17 @@ async function reservationList(){
   }
  };
  render();
+ const panel=$('#candidate-cancellations');
+ try{
+  const [,mod]=await stageModules;
+  if(!panel.isConnected)return;
+  const mounted=mod.mountCancellationPanel(panel,mod.createAdminCancellationAdapter(sb,nm,async()=>{
+   const {data,error}=await sb.from('reservations').select('*').order('work_date',{ascending:true}).order('start_time',{ascending:true});
+   if(error)throw Error('Reservation list unavailable');
+   rows=data||[];if(table.isConnected)render();
+  }));
+  mounted.reload();
+ }catch{if(panel.isConnected)panel.textContent='キャンセル申請を取得できません。';}
 }
 
 function reservationForm(r){
@@ -374,7 +409,7 @@ function reservationForm(r){
  <p class="sms-help">予約確定後、この番号を宛先にしてSMS画面を開きます。</p>
  <label>支払い方法<input value="現金" disabled></label>
  <section class="row" style="display:block"><p id="rend">料金を計算します。</p><h2 id="rtotal"></h2></section>
- <p id="rmsg" class="m"></p><button class="p" id="rsave" disabled>予約を保存してSMSを開く</button><button type="button" class="alt" id="rcancel">キャンセル</button></form>`;
+ <p id="rmsg" class="m"></p><button class="p" id="rsave" disabled>予約を保存</button><button type="button" class="alt" id="rcancel">キャンセル</button></form>`;
  const f=$('#rf'),timeSelect=f.elements.start_time,save=$('#rsave'),msg=$('#rmsg');
  let busyReady=false;
  function showPrice(){
@@ -470,7 +505,6 @@ function reservationForm(r){
    return;
   }
 
-  const smsUrl=makeSmsUrl(saved);
   mn.innerHTML=`<h2>予約を保存しました</h2>
   <div class="sms-success">
    <b>予約登録が完了しました。</b>
@@ -478,15 +512,13 @@ function reservationForm(r){
    <p>${esc(nm(saved.therapist_id))} ／ ${esc(saved.course_minutes)}分</p>
    <p>${reservationPriceLines(saved).map(esc).join('<br>')}</p>
    <p>宛先：${esc(saved.customer_phone)}</p>
-   <p>SMSの本文には予約内容と料金を入力済みです。</p>
-   <a class="sms-open" id="sms-open-link" href="${esc(smsUrl)}">SMS画面を開く</a>
-   <p class="sms-help">SMS画面が自動で開かなかった場合は、上のボタンを押してください。内容を確認して送信してください。</p>
+   <p>予約が保存されました。次にお客様専用URL付きSMSを作成してください。</p>
+   <button class="p" id="prepare-sms">専用URL付きSMSを作成</button>
   </div>
   <button class="p" id="back-reservations">予約一覧に戻る</button>`;
   $('#back-reservations').onclick=reservationList;
 
-  /* iPhoneのSMSアプリを開く。ブロックされた場合は上のリンクを利用 */
-  try{window.location.href=smsUrl}catch(openError){console.warn('SMSアプリを開けませんでした',openError)}
+  $('#prepare-sms').onclick=()=>preparePrivateSms(saved,$('.sms-success'),$('#prepare-sms'));
  };
  showPrice();
  loadSlots();
@@ -973,7 +1005,7 @@ function denied(u){
 async function out(){await sb.auth.signOut();login()}
 
 function shell(){
- app.innerHTML=`<header><b>MOONone 管理</b><span><a href="index.html" target="_blank">サイトを見る</a><button id="lo">ログアウト</button></span></header><nav>${Object.entries(T).map(([k,c])=>`<button data-t="${k}" class="${k===tab?'on':''}">${c.l}</button>`).join('')}</nav><main id="mn"></main>`;
+ app.innerHTML=`<header><b>MOONone 管理</b><span><button id="lo">ログアウト</button></span></header><nav>${Object.entries(T).map(([k,c])=>`<button data-t="${k}" class="${k===tab?'on':''}">${c.l}</button>`).join('')}</nav><main id="mn"></main>`;
  $('#lo').onclick=out;
  document.querySelector('nav').onclick=e=>{
   const k=e.target.dataset.t;
