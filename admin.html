@@ -600,6 +600,17 @@ function storeSalesTotals(grossLabel,total){
   ['店舗取り分',yen(total.store)],['施術件数',total.count+'件'],['店舗負担割引額',yen(total.discount)]];
 }
 
+function storeSalesByCast(rows){
+ const groups=new Map();
+ for(const row of rows){
+  const id=row.therapist_id;
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(row);
+ }
+ return [...groups].map(([id,group])=>({id,...storeSalesMetrics(group)}))
+  .sort((a,b)=>b.gross-a.gross||b.count-a.count||String(a.id).localeCompare(String(b.id)));
+}
+
 async function loadStoreSales(section){
  const rows=[];
  const pageSize=500;
@@ -648,6 +659,10 @@ async function loadStoreSales(section){
    <button type="button" class="p" data-store-period="all" aria-pressed="false" style="flex:1">累計</button>
   </div>
   <div class="reward-summary" data-store-summary aria-live="polite"></div>
+  <details class="reward-history" open>
+   <summary>キャスト別売上分析</summary>
+   <div data-store-analysis aria-live="polite"></div>
+  </details>
   <details class="reward-history"><summary>日別集計</summary>${aggregate(10)}</details>
   <details class="reward-history"><summary>月別集計</summary>${aggregate(7)}</details>
   <details class="reward-history"><summary>店舗売上確定履歴を開く（${rows.length}件）</summary>${history}</details>`;
@@ -657,6 +672,15 @@ async function loadStoreSales(section){
   const selected=period==='today'?rows.filter(r=>r.service_date===date):period==='month'?rows.filter(r=>r.service_date.slice(0,7)===date.slice(0,7)):rows;
   const label=period==='today'?'本日の総売上':period==='month'?'今月の総売上':'累計総売上';
   section.querySelector('[data-store-summary]').innerHTML=storeSalesTotals(label,storeSalesMetrics(selected)).map(([label,value])=>`<div><span>${label}</span><b>${value}</b></div>`).join('');
+  const total=storeSalesMetrics(selected);
+  section.querySelector('[data-store-analysis]').innerHTML=
+   `<section class="reward-card"><b>平均客単価：${total.count?yen(Math.round(total.gross/total.count)):'—'}</b></section>`+
+   (storeSalesByCast(selected).map(c=>`<section class="reward-card">
+    <b>${esc(nm(c.id)==='?'?'登録名不明（ID: '+String(c.id??'なし')+'）':nm(c.id))}</b>
+    <p>確定売上：${yen(c.gross)}</p><p>施術件数：${c.count}件</p>
+    <p>平均客単価：${yen(Math.round(c.gross/c.count))}</p>
+    <p>キャスト報酬：${yen(c.reward)}</p><p>店舗取り分：${yen(c.store)}</p>
+   </section>`).join('')||'<p>集計対象の売上はありません。</p>');
   buttons.forEach(b=>{const active=b.dataset.storePeriod===period;b.setAttribute('aria-pressed',String(active));b.style.opacity=active?'1':'0.6';});
  };
  buttons.forEach(b=>b.addEventListener('click',()=>renderPeriod(b.dataset.storePeriod)));
