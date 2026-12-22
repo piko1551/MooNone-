@@ -412,8 +412,9 @@ async function reservationList(){
   table.innerHTML=filtered.map(r=>{
    const repeat=repeatInfo(r,visits);
    const status=reservationStatus(r,now),sms=r.status==='confirmed'?makeSmsUrl(r):'';
+   const extensionPending=!r.price_finalized_at&&Number(r.extension_minutes||0)>0?'<br>延長：'+esc(r.extension_minutes)+'分 ／ '+yen(r.extension_fee):'';
    const final=r.price_finalized_at?`<br>延長：${esc(r.extension_minutes)}分 ／ ${yen(r.extension_fee)}<br>追加料金：${yen(r.additional_fee)}<br>割引：${yen(r.discount_amount||0)} ${esc(r.discount_reason||'')}<br><b>最終金額：${yen(r.final_amount)}</b>`:'';
-   return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br><b style="color:${repeat.kind==='repeat'?'#047857':'inherit'}">${esc(repeat.label)}</b><br>${reservationPriceLines(r).map(esc).join('<br>')}${final}<br><i>${esc(status)}</i></span><span>
+   return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br><b style="color:${repeat.kind==='repeat'?'#047857':'inherit'}">${esc(repeat.label)}</b><br>${reservationPriceLines(r).map(esc).join('<br>')}${extensionPending}${final}<br><i>${esc(status)}</i></span><span>
     ${!r.price_finalized_at?`<button data-re="${esc(r.id)}">編集</button>`:''}
     ${status==='金額確認待ち'&&r.total_amount!=null?`<button data-rf="${esc(r.id)}">金額を確認</button>`:''}
     ${sms&&status==='確定'?`<button data-private-sms="${esc(r.id)}">専用URL付きSMSを作成</button>`:''}
@@ -455,14 +456,41 @@ async function reservationList(){
  }catch{if(panel.isConnected)panel.textContent='キャンセル申請を取得できません。';}
 }
 
+function extensionEndAt(r){const d=new Date(Date.UTC(...r.work_date.split('-').map(Number).map((v,i)=>i===1?v-1:v)));d.setUTCDate(d.getUTCDate()+Number(r.end_day_offset||0));return d.toISOString().slice(0,10)+'T'+String(r.end_time).slice(0,5)+':00';}
+function extensionSection(r){
+ if(!r.id||r.status!=='confirmed'||r.price_finalized_at||!(reservationEndAt(r)>Date.now()))return '';
+ return `<section class="row" style="display:block;margin-top:14px"><h3>延長登録</h3>
+ <p>現在の予約：${esc(reservationTimeLabel(r))}<br>登録済み延長：${Number(r.extension_minutes||0)}分 ／ ${yen(r.extension_fee||0)}</p>
+ <label>追加する延長時間<select id="extension-add">${Array.from({length:8},(_,i)=>(i+1)*15).map(n=>`<option value="${n}">${n}分（+${yen(n/15*3000)}）</option>`).join('')}</select></label>
+ <p id="extension-preview"></p><p class="sms-help">次の予約・仮押さえ・出勤終了時刻に重ならない場合だけ登録できます。</p>
+ <p id="extension-message" class="m" role="status"></p><button type="button" class="p" id="extension-save">延長を登録する</button></section>`;
+}
+function bindReservationExtension(r){
+ const b=$('#extension-save');if(!b)return;
+ const select=$('#extension-add'),msg=$('#extension-message');
+ const preview=()=>{const n=Number(select.value),next=new Date(reservationEndAt(r)+n*60000);$('#extension-preview').textContent='延長後：'+next.toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})+' 終了 ／ 今回の追加料金：'+yen(n/15*3000);};
+ select.onchange=preview;preview();
+ b.onclick=async()=>{if(b.disabled)return;const n=Number(select.value);if(!confirm(n+'分の延長（'+yen(n/15*3000)+'）を登録しますか？'))return;
+  b.disabled=true;select.disabled=true;msg.textContent='延長可能か確認しています…';
+  try{const {data,error}=await sb.rpc('admin_extend_reservation',{p_reservation_id:r.id,p_expected_minutes:Number(r.extension_minutes||0),p_add_minutes:n,p_expected_end_at:extensionEndAt(r),p_expected_therapist_id:r.therapist_id});
+   if(!b.isConnected)return;if(error||!data?.id)throw Error(error?.message||'登録を確認できません。');
+   alert('延長 '+n+'分を登録しました。終了時刻：'+reservationTimeLabel(data)+'。');reservationForm(data);
+  }catch(e){if(!b.isConnected)return;msg.textContent=e.message||'延長できませんでした。';b.disabled=false;select.disabled=false;}
+ };
+}
+
 function reservationForm(r){
  const mn=$('#mn');
  if(!TH.length){alert('先にキャスト一覧へ登録してください');return}
+ if(r.id&&Number(r.extension_minutes||0)>0){
+  mn.innerHTML=`<h2>予約確認・編集</h2><section class="row" style="display:block"><b>${esc(nm(r.therapist_id))}　${esc(r.customer_name||'')}</b><p>${esc(r.work_date)}　${esc(reservationTimeLabel(r))} ／ ${Number(r.course_minutes)}分コース</p><p>${reservationPriceLines(r).map(esc).join('<br>')}</p><p>延長：${Number(r.extension_minutes)}分 ／ ${yen(r.extension_fee)}</p><p>延長登録後は通常の日時・コース編集ができません。</p></section>${extensionSection(r)}<button type="button" class="alt" id="extended-back">予約一覧へ戻る</button>`;
+  $('#extended-back').onclick=reservationList;bindReservationExtension(r);return;
+ }
  const courseOptions=[60,70,90,120,150];
  const courseFees={60:16000,70:18000,90:22000,120:27000,150:32000};
  const oilOptions=[['ノーマルオイル',0],['ディープオイル',2000],['極みオイル',3000]];
  const nominationFee=2000;
- mn.innerHTML=`<form id="rf"><h2>予約を${r.id?'編集':'登録'}</h2>
+ mn.innerHTML=`<form id="rf"><h2>予約を${r.id?'編集':'登録'}</h2>${extensionSection(r)}
  <label>キャスト<select name="therapist_id" required>${TH.map(t=>`<option value="${esc(t.id)}" ${t.id===r.therapist_id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></label>
  <label>予約日<input name="work_date" type="date" required value="${esc(r.work_date||dateText())}"></label>
  <label>コース<select name="course_minutes">${courseOptions.map(n=>`<option value="${n}" ${Number(r.course_minutes||60)===n?'selected':''}>${n}分　${yen(courseFees[n])}</option>`).join('')}</select></label>
@@ -477,6 +505,7 @@ function reservationForm(r){
  <p id="rmsg" class="m"></p><button class="p" id="rsave" disabled>予約を保存</button><button type="button" class="alt" id="rcancel">キャンセル</button></form>`;
  const f=$('#rf'),timeSelect=f.elements.start_time,save=$('#rsave'),msg=$('#rmsg');
  let busyReady=false;
+ bindReservationExtension(r);
  function showPrice(){
   const cm=Number(f.course_minutes.value),oil=oilOptions.find(o=>o[0]===f.oil_type.value);
   const savedPrice=cm===Number(r.course_minutes)&&f.oil_type.value===r.oil_type&&
@@ -595,8 +624,8 @@ async function reservationFinalPriceForm(r){
  mn.innerHTML=`<form id="final-price-form"><h2>予約の金額確認</h2>
  <p>${esc(r.work_date)}　${esc(reservationTimeLabel(r))} ／ ${esc(nm(r.therapist_id))} ／ ${esc(r.course_minutes)}分</p>
  <p>${reservationPriceLines(r).map(esc).join('<br>')}</p>
- <label>延長時間（分）<input name="extension_minutes" type="number" value="0" min="0" max="2147483647" step="1" required></label>
- <label>延長料金（円）<input name="extension_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <label>延長時間（分）<input name="extension_minutes" type="number" value="${Number(r.extension_minutes||0)}" readonly required></label>
+ <label>延長料金（円）<input name="extension_fee" type="number" value="${Number(r.extension_fee||0)}" readonly required></label>
  <label>その他の追加料金（円）<input name="additional_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
  <fieldset><legend>割引</legend><select name="coupon"><option value="">手入力・割引なし</option></select><div style="display:flex;gap:8px"><input name="discount_amount" aria-label="割引金額" type="number" min="0" max="2147483647" step="1" value="0" required style="width:40%"><input name="discount_reason" placeholder="割引理由" style="width:60%"></div></fieldset>
  <p id="final-amount"></p><p id="final-price-message" class="m" role="status"></p>
