@@ -1,0 +1,35 @@
+name: MOONone Staged Repeat Coupon Test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-repeat-coupon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify synthetic database and permissions
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -d postgres -X -v ON_ERROR_STOP=1 -f .github/staging/repeat-coupon/test-db.sql
+      - name: Verify exact candidate frontend
+        run: python .github/staging/repeat-coupon/test-ui.py

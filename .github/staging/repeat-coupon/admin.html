@@ -1,0 +1,1274 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>MOONone 管理</title>
+<link rel="stylesheet" href="admin-cancellation.css">
+<style>
+#candidate-cancellations{background:white;border:1px solid var(--line);padding:12px;margin-top:12px}#candidate-cancellations button{font:inherit;padding:10px;border:1px solid #bbb;background:white;border-radius:8px;min-height:44px}#candidate-cancellations .approve{background:var(--ink);color:white}
+:root{--ink:#1d1b22;--gold:#a9863f;--mist:#f4f8fb;--line:#e6e0d2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--mist);color:var(--ink);font:15px/1.6 "Hiragino Sans","Noto Sans JP",sans-serif}
+header{background:var(--ink);color:#fff;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid var(--gold)}
+header a,header button{color:#d8bd7c;background:none;border:0;font:inherit;cursor:pointer;margin-left:12px}
+nav{display:flex;gap:6px;flex-wrap:wrap;overflow:visible;padding:10px 12px}
+nav button{flex:none;border:1px solid var(--gold);background:#fff;padding:8px 14px;border-radius:16px;font:inherit}
+nav .on{background:var(--ink);color:#fff}
+main,.box{max-width:720px;margin:auto;padding:12px 16px 60px}
+.box{margin-top:12vh;background:#fff;border:1px solid var(--line)}
+label{display:block;font-size:13px;font-weight:700;margin-top:12px}
+input:not([type=checkbox]),textarea,select{display:block;width:100%;padding:10px;border:1px solid #ccc;font:16px inherit;margin-top:4px;background:#fff}
+input[type=checkbox]{width:20px;height:20px;margin-top:6px}
+button.p,.box button{background:var(--ink);color:#fff;border:0;padding:12px 18px;font:inherit;margin-top:16px;cursor:pointer}
+.alt{background:#fff!important;color:var(--ink)!important;border:1px solid var(--ink)!important;margin-left:8px}
+.row{background:#fff;border:1px solid var(--line);padding:10px 12px;margin-top:8px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+.row span{overflow:hidden;text-overflow:ellipsis}
+.row i{opacity:.5;font-style:normal}
+.row button{border:1px solid #bbb;background:#fff;padding:6px 10px;font:inherit}
+.pv{width:90px;margin:6px 0;display:block}
+.m{color:#b3261e}
+pre{background:#fff;padding:10px;overflow:auto;font-size:12px}
+.sms-help{font-size:12px;color:#666;margin-top:5px}
+.sms-success{background:#fff;border:1px solid var(--gold);padding:16px;margin-top:16px;border-radius:8px}
+.sms-open{display:block;text-align:center;background:var(--ink);color:#fff;text-decoration:none;padding:14px;border-radius:6px;margin-top:12px}
+.reward-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.reward-summary>div{background:#fff;border:1px solid var(--line);padding:12px 8px;text-align:center;min-width:0}
+#store-sales .reward-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+.reward-summary b{display:block;font-size:17px;overflow-wrap:anywhere}
+.reward-card{background:#fff;border:1px solid var(--line);padding:12px;margin-top:8px;border-radius:6px}
+.reward-card p{margin:5px 0}
+.reward-actions{display:flex;gap:8px;flex-wrap:wrap}
+.reward-actions button{padding:8px 12px;border:1px solid var(--ink);background:#fff;color:var(--ink);font:inherit;cursor:pointer}
+.reward-actions button.primary{background:var(--ink);color:#fff}
+.reward-status{display:inline-block;padding:2px 8px;border-radius:12px;background:#eee;font-size:12px}
+.reward-history{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px}
+.reward-history summary{font-weight:700;cursor:pointer;padding:4px 0}
+.reward-history[open] summary{margin-bottom:8px}
+@media(max-width:420px){.reward-summary{gap:5px}.reward-summary>div{padding:10px 4px}.reward-summary b{font-size:14px}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.0/dist/umd/supabase.min.js"></script>
+<script>
+window.MOON_CONFIG={url:'https://zrheibaczldgsiniimgq.supabase.co',anon:'sb_publishable_igzTN5OBfVqmLikU_FMV1g_cdKLOO-P'};
+</script>
+<script type="text/plain" id="sqlsrc">
+-- MOONone Supabase 構築SQL(最終版)
+-- 今回は変更していません。
+create table if not exists public.admins (
+ user_id uuid primary key references auth.users(id) on delete cascade
+);
+alter table public.admins enable row level security;
+revoke all on public.admins from anon, authenticated;
+
+create or replace function public.is_admin()
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+ select exists (
+  select 1 from public.admins
+  where user_id = (select auth.uid())
+ );
+$$;
+
+revoke all on function public.is_admin() from public, anon;
+grant execute on function public.is_admin() to authenticated;
+
+create table if not exists public.news (
+ id text primary key default gen_random_uuid()::text,
+ posted_on date not null default current_date,
+ title text not null,
+ body text,
+ active boolean not null default true
+);
+create table if not exists public.coupons (
+ id text primary key default gen_random_uuid()::text,
+ title text not null,
+ discount text,
+ body text,
+ code text,
+ start_on date,
+ end_on date,
+ sort integer not null default 0,
+ active boolean not null default true
+);
+create table if not exists public.therapists (
+ id text primary key default gen_random_uuid()::text,
+ name text not null,
+ photo text,
+ age integer,
+ height integer,
+ bust integer,
+ cup text,
+ waist integer,
+ hip integer,
+ categories text[] not null default '{}',
+ x_url text,
+ catch text,
+ hobby text,
+ specialty text,
+ food text,
+ prev_job text,
+ kyun text,
+ holiday text,
+ message text,
+ manager_comment text,
+ sample boolean not null default false,
+ sort integer not null default 0,
+ active boolean not null default true
+);
+create table if not exists public.schedule (
+ id text primary key default gen_random_uuid()::text,
+ therapist_id text not null references public.therapists(id) on delete cascade,
+ work_date date not null,
+ start_time text not null,
+ end_time text not null
+);
+create table if not exists public.diary (
+ id text primary key default gen_random_uuid()::text,
+ therapist_id text not null references public.therapists(id) on delete cascade,
+ posted_at timestamptz not null default now(),
+ title text not null,
+ body text,
+ photo text,
+ active boolean not null default true
+);
+
+alter table public.news enable row level security;
+alter table public.coupons enable row level security;
+alter table public.therapists enable row level security;
+alter table public.schedule enable row level security;
+alter table public.diary enable row level security;
+
+revoke all on public.news, public.coupons, public.therapists, public.schedule, public.diary from anon, authenticated;
+grant select on public.news, public.coupons to anon, authenticated;
+grant select, insert, update, delete on public.news, public.coupons, public.therapists, public.schedule, public.diary to authenticated;
+
+drop policy if exists "admin all" on public.news;
+create policy "admin all" on public.news for all to authenticated
+using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "public read" on public.news;
+create policy "public read" on public.news for select to anon, authenticated
+using (active = true);
+
+drop policy if exists "admin all" on public.coupons;
+create policy "admin all" on public.coupons for all to authenticated
+using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "public read" on public.coupons;
+create policy "public read" on public.coupons for select to anon, authenticated
+using (active = true);
+
+drop policy if exists "admin all" on public.therapists;
+create policy "admin all" on public.therapists for all to authenticated
+using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin all" on public.schedule;
+create policy "admin all" on public.schedule for all to authenticated
+using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "admin all" on public.diary;
+create policy "admin all" on public.diary for all to authenticated
+using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists "public read" on public.therapists;
+drop policy if exists "public read" on public.schedule;
+drop policy if exists "public read" on public.diary;
+
+create or replace view public.public_therapists
+with (security_barrier = true) as
+select id, name, photo, age, height, bust, cup, waist, hip, categories,
+ x_url, catch, hobby, specialty, food, prev_job, kyun, holiday,
+ message, manager_comment, sample, sort
+from public.therapists
+where active = true;
+
+create or replace view public.public_schedule
+with (security_barrier = true) as
+select s.id, s.therapist_id, s.work_date, s.start_time, s.end_time
+from public.schedule s
+join public.therapists t on t.id = s.therapist_id
+where t.active = true;
+
+create or replace view public.public_diary
+with (security_barrier = true) as
+select d.id, d.therapist_id, d.posted_at, d.title, d.body, d.photo
+from public.diary d
+join public.therapists t on t.id = d.therapist_id
+where d.active = true and t.active = true;
+
+revoke all on public.therapists, public.schedule, public.diary from anon;
+grant usage on schema public to anon, authenticated;
+grant select on public.public_therapists, public.public_schedule, public.public_diary to anon, authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('photos', 'photos', true, 5242880, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update
+set public = true,
+ file_size_limit = 5242880,
+ allowed_mime_types = array['image/jpeg','image/png','image/webp'];
+
+drop policy if exists "photos admin" on storage.objects;
+create policy "photos admin" on storage.objects for all to authenticated
+using (bucket_id = 'photos' and public.is_admin())
+with check (bucket_id = 'photos' and public.is_admin());
+</script>
+<script>
+const C=window.MOON_CONFIG||{},$=s=>document.querySelector(s),app=$('#app'),pad=n=>String(n).padStart(2,'0');
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+if(location.origin!=="https://piko1551.github.io"||location.pathname!=="/MooNone-/admin.html"||C.url!=="https://zrheibaczldgsiniimgq.supabase.co"||!C.anon){
+ app.innerHTML='<div class="box"><h1>初期設定</h1><p>Supabase の設定を確認してください。</p></div>';
+ throw 0;
+}
+const sb=supabase.createClient(C.url,C.anon);
+const stageModules=Promise.all([import('./booking-link.mjs'),import('./admin-cancellation.mjs')]);
+let TH=[],tab='news';
+const nm=id=>(TH.find(t=>t.id===id)||{}).name||'?';
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const lt=s=>{const d=new Date(s);return ymd(d)+'T'+pad(d.getHours())+':'+pad(d.getMinutes())};
+const yen=n=>Number(n||0).toLocaleString('ja-JP')+'円';
+const formatJstDate=value=>{if(!value)return '';const d=new Date(value);if(Number.isNaN(d.getTime()))return String(value);const p=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(d);const v=type=>p.find(x=>x.type===type)?.value||'';return v('year')+'年'+v('month')+'月'+v('day')+'日 '+v('hour')+':'+v('minute')};
+const A=['active','公開する','bool'];
+
+const T={
+ news:{l:'最新情報',o:['posted_on',0],s:r=>r.posted_on+'　'+r.title,f:[['posted_on','日付','date'],['title','タイトル','text'],['body','本文','area'],A]},
+ coupons:{l:'割引・クーポン',o:['sort',1],s:r=>r.title+'　'+(r.discount||'')+' ／ '+(r.eligibility==='repeat'?'2回目以降':'全員'),f:[['title','タイトル','text'],['discount','割引内容(例 1,000円OFF)','text'],['discount_amount','割引金額（円）','num'],['eligibility','適用対象','coupon-eligibility'],['body','詳細','area'],['code','クーポンコード','text'],['start_on','掲載開始日(空=すぐ)','date'],['end_on','掲載終了日(空=無期限)','date'],['use_start_on','使用開始日(空=制限なし)','date'],['use_end_on','使用終了日(空=無期限)','date'],['sort','表示順(小さい順)','num'],A]},
+ schedule:{l:'出勤情報',o:['work_date',0],s:r=>r.work_date+'　'+nm(r.therapist_id)+'　'+r.start_time+'-'+r.end_time,f:[['work_date','日付','date'],['therapist_id','キャスト','th'],['start_time','開始時間','time'],['end_time','終了時間','time']]},
+ therapists:{l:'キャスト一覧',o:['sort',1],s:r=>r.name+(r.active?'':'(非公開)'),f:[['name','名前','text'],['photo','写真','img'],['age','年齢','num'],['height','身長(cm)','num'],['bust','バスト','num'],['cup','カップ','text'],['waist','ウエスト','num'],['hip','ヒップ','num'],['categories','カテゴリー(カンマ区切り)','tags'],['x_url','XのURL','text'],['catch','キャッチコピー','text'],['hobby','趣味','text'],['specialty','得意な施術','text'],['food','好きな食べ物','text'],['prev_job','前のお仕事','text'],['kyun','男性にキュンとする瞬間','text'],['holiday','休みの日は何をしている?','text'],['message','本人からのメッセージ','area'],['manager_comment','店長のコメント','area'],['sample','サンプル表示','bool'],['sort','表示順(小さい順)','num'],A]},
+ diary:{l:'写メ日記',o:['posted_at',0],s:r=>lt(r.posted_at).replace('T',' ')+'　'+nm(r.therapist_id)+'　'+r.title,f:[['therapist_id','キャスト','th'],['posted_at','投稿日時','dt'],['title','タイトル','text'],['body','本文','area'],['photo','写真','img'],A]},
+ reservations:{l:'予約管理',reservation:true},
+ rewards:{l:'売上管理',rewards:true}
+};
+
+const dateText=()=>ymd(new Date());
+const timeMin=s=>{const [h,m]=String(s||'0:0').split(':').map(Number);return h*60+m};
+const timeText=n=>pad(Math.floor((n%1440+1440)%1440/60))+':'+pad((n%60+60)%60);
+const dayShift=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return ymd(x)};
+const dateDifference=(a,b)=>{const x=a.split('-').map(Number),y=b.split('-').map(Number);return Math.round((Date.UTC(x[0],x[1]-1,x[2])-Date.UTC(y[0],y[1]-1,y[2]))/86400000)};
+
+function reservationPriceLines(r){
+ const label=value=>value==null?'未記録':yen(value);
+ return [
+  'コース料金：'+label(r.course_amount),
+  '指名：'+(r.nomination_type==='本指名'?'一律':r.nomination_type||'未記録')+' ／ 指名料：'+label(r.nomination_fee),
+  'オイル：'+(r.oil_type||'未記録')+' ／ オイル料金：'+label(r.oil_fee),
+  '予約時の合計：'+label(r.total_amount),
+  ...(r.requested_coupon_state==='pending'?['仮クーポン：'+r.requested_coupon_title+' −'+yen(r.requested_coupon_amount)+'（SMS確認後に判定）']:r.requested_coupon_state==='rejected'?['リピート割引：対象条件を満たさないため適用なし']:r.requested_coupon_state==='approved'?['リピート割引：適用条件確認済み']:[]),
+  ...(r.discount_amount?['割引：'+(r.discount_reason||'')+' −'+yen(r.discount_amount),'割引後：'+yen(Number(r.total_amount)-Number(r.discount_amount))]:[])
+ ];
+}
+
+function reservationTimeLabel(r){
+ const time=(value,offset)=>String(value||'').slice(0,5)+(Number(offset||0)?'（翌日）':'');
+ return time(r.start_time,r.start_day_offset)+'〜'+time(r.end_time,r.end_day_offset);
+}
+
+function reservationEndAt(r){
+ return Date.parse(r.work_date+'T'+r.end_time+'+09:00')+Number(r.end_day_offset||0)*86400000;
+}
+
+function reservationStatus(r,now){
+ if(r.status==='hold')return new Date(r.hold_expires_at)>now?'仮押さえ':'期限切れ';
+ if(r.status!=='confirmed')return r.status||'不明';
+ if(r.price_finalized_at)return '金額確定';
+ const end=reservationEndAt(r);
+ return end<=now?'金額確認待ち':'確定';
+}
+
+/* 店舗返信SMSは保存された予約情報から作成する。 */
+function makeSmsUrl(r){
+ const phone=String(r.customer_phone||'').replace(/[^\d+]/g,'');
+ if(!phone)return '';
+ const dateParts=String(r.work_date||'').split('-');
+ const offset=Number(r.start_day_offset||0);
+ const dateLabel=dateParts.length===3?`${Number(dateParts[1])}月${Number(dateParts[2])}日`:r.work_date;
+ const smsTime=(offset?'翌':'')+String(r.start_time||'').slice(0,5)+'〜'+(Number(r.end_day_offset||0)>offset?'翌':'')+String(r.end_time||'').slice(0,5);
+ const body=
+`MOONoneです。
+
+ご予約ありがとうございます。
+以下の内容でご予約を承りました。
+
+ご予約日：${dateLabel}
+お時間：${smsTime}
+担当：${nm(r.therapist_id)}
+コース：${Number(r.course_minutes||0)}分
+${reservationPriceLines(r).join('\n')}
+
+ご来店をお待ちしております。`;
+ return 'sms:'+phone+'&body='+encodeURIComponent(body);
+}
+
+async function preparePrivateSms(r,container,button){
+ if(!container.isConnected||button.disabled)return;
+ if(!confirm('お客様専用URLを発行します。再発行すると以前のURLは無効になります。よろしいですか？'))return;
+ button.disabled=true;
+ const result=document.createElement('p');result.setAttribute('role','status');result.textContent='専用URLを発行中…';
+ container.querySelector('[data-candidate-sms-result]')?.remove();
+ result.dataset.candidateSmsResult='true';container.append(result);
+ try{
+  const [{prepareConfirmationSms}]=await stageModules;
+  const uri=await prepareConfirmationSms({rpc:(name,args)=>sb.rpc(name,args),reservationId:r.id,existingSms:makeSmsUrl(r),
+   page:new URL('./customer-booking.html',location.href).href});
+  if(!container.isConnected)return;
+  result.textContent='SMS本文を作成しました。SMS画面で内容を確認して送信してください。';
+  const a=document.createElement('a');a.className='sms-open';a.href=uri;a.textContent='SMS画面を開く';
+  result.append(a);
+ }catch{result.textContent='専用URLの発行を確認できません。予約は保存済みです。再発行前に状況をご確認ください。';}
+ finally{if(button.isConnected)button.disabled=false;}
+}
+/* 顧客履歴は管理者の予約一覧から算出。別テーブルへの保存はしない。 */
+function customerPhoneKey(value){
+ const raw=String(value||'').normalize('NFKC').trim();
+ if(!/^\+?[0-9()\s\-]+$/.test(raw))return '';
+ let digits=raw.replace(/[^0-9]/g,'');
+ if(raw.startsWith('+')){
+  if(!digits.startsWith('81'))return '';
+  digits='0'+digits.slice(2).replace(/^0/,'');
+ }
+ return /^0[1-9][0-9]{8,9}$/.test(digits)?digits:'';
+}
+function customerServiceAt(r,field){
+ const time=String(r[field+'_time']||'');
+ if(!/^\d{2}:\d{2}(:\d{2})?$/.test(time))return NaN;
+ return Date.parse(r.work_date+'T'+time+'+09:00')+Number(r[field+'_day_offset']||0)*86400000;
+}
+function customerVisits(rows,now){
+ const map=new Map();
+ for(const r of rows){
+  const key=customerPhoneKey(r.customer_phone),end=customerServiceAt(r,'end'),final=Date.parse(r.price_finalized_at||'');
+  if(!key||r.status!=='confirmed'||!Number.isFinite(end)||end>now||!Number.isFinite(final)||final>now)continue;
+  if(!map.has(key))map.set(key,[]);
+  map.get(key).push(r);
+ }
+ for(const visits of map.values())visits.sort((a,b)=>customerServiceAt(b,'end')-customerServiceAt(a,'end'));
+ return map;
+}
+function repeatInfo(r,visits){
+ const key=customerPhoneKey(r.customer_phone),start=customerServiceAt(r,'start');
+ if(!key||!Number.isFinite(start))return {kind:'unknown',label:'判定不可',count:0};
+ const count=(visits.get(key)||[]).filter(v=>v.id!==r.id&&customerServiceAt(v,'end')<=start).length;
+ return {kind:count?'repeat':'new',label:count?'リピート（過去'+count+'回来店）':'初回来店（記録上）',count};
+}
+async function fetchCustomerReservationRows(){
+ const rows=[];let cursor;
+ for(;;){
+  const query=sb.from('reservations').select('*').order('id').limit(500);
+  const {data,error}=await (cursor?query.gt('id',cursor):query);
+  if(error)return {data:null,error};
+  rows.push(...(data||[]));
+  if(!data||data.length<500)break;
+  cursor=data.at(-1).id;
+ }
+ rows.sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date))||Number(a.start_day_offset||0)-Number(b.start_day_offset||0)||String(a.start_time).localeCompare(String(b.start_time)));
+ return {data:rows,error:null};
+}
+function customerHistoryHtml(visits,search){
+ const q=String(search||'').normalize('NFKC').trim().toLowerCase();
+ const num=q.replace(/[^0-9]/g,'');
+ const entries=[...visits.entries()].filter(([phone,rows])=>!q||(num&&/^[+\d()\s-]+$/.test(q)&&(phone.includes(num)||phone===customerPhoneKey(q)))||rows.some(r=>String(r.customer_name||'').normalize('NFKC').toLowerCase().includes(q)));
+ entries.sort((a,b)=>customerServiceAt(b[1][0],'end')-customerServiceAt(a[1][0],'end'));
+ return entries.map(([phone,rows])=>{
+  const last=rows[0],amounts=rows.map(r=>r.final_amount==null||r.final_amount===''?NaN:Number(r.final_amount));
+  const total=amounts.every(Number.isFinite)?yen(amounts.reduce((a,b)=>a+b,0)):'金額未記録あり';
+  return '<details class="reward-card"><summary><b>'+esc(last.customer_name||'名前未登録')+'</b> ／ '+rows.length+'回来店</summary><p>'+esc(phone)+'</p><p>累計利用金額：'+esc(total)+'</p><p>前回来店：'+esc(last.work_date)+' ／ '+esc(nm(last.therapist_id))+' ／ '+esc(last.course_minutes)+'分</p>'+rows.map(r=>'<p>'+esc(r.work_date)+' '+esc(reservationTimeLabel(r))+' ／ '+esc(nm(r.therapist_id))+' ／ '+esc(r.course_minutes)+'分 ／ '+esc(r.final_amount==null?'金額未記録':yen(r.final_amount))+'</p>').join('')+'</details>';
+ }).join('')||'<p>該当する来店記録はありません。</p>';
+}
+
+async function reservationList(){
+ const mn=$('#mn');
+ mn.innerHTML='<h2>予約管理</h2><p>読み込み中…</p>';
+ const {data,error}=await fetchCustomerReservationRows();
+ if(error){
+  mn.innerHTML='<h2>予約管理</h2><p class="m">予約一覧を取得できません：'+esc(error.message)+'</p><button class="p" id="rnew">＋ 予約登録</button>';
+  $('#rnew').onclick=()=>reservationForm({});
+  return;
+ }
+ let rows=data||[];
+ mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button><button class="alt" id="reservation-refresh">予約一覧を更新</button><section id="candidate-cancellations"></section>
+ <details class="reward-history" id="customer-history"><summary>顧客管理・来店履歴</summary><p>金額確定済みの過去予約から、電話番号単位で集計します。削除済み・電話番号変更前の履歴は含められません。</p><label>名前・電話番号で検索<input id="customer-search" type="search" placeholder="名前または電話番号"></label><div id="customer-history-rows"></div></details>
+ <section class="row" style="display:block;margin-top:14px">
+ <label>開始日<input id="rf-from" type="date"></label>
+ <label>終了日<input id="rf-to" type="date"></label>
+ <label>キャスト<select id="rf-therapist"><option value="">すべて</option>${TH.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
+ <label>来店区分<select id="rf-repeat"><option value="">すべて</option><option value="repeat">リピート</option><option value="new">初回（記録上）</option><option value="unknown">判定不可</option></select></label>
+ <button type="button" class="alt" id="rf-clear">絞り込み解除</button><p id="rf-count"></p></section>
+ <div id="reservation-rows"></div>`;
+ $('#rnew').onclick=()=>reservationForm({});
+ $('#reservation-refresh').onclick=reservationList;
+ const table=$('#reservation-rows');
+ let statusTimer;
+ const render=()=>{
+  clearTimeout(statusTimer);
+  if(!table.isConnected)return;
+  const now=Date.now();
+  const from=$('#rf-from').value,to=$('#rf-to').value,tid=$('#rf-therapist').value;
+  const visits=customerVisits(rows,now),kind=$('#rf-repeat').value;
+  $('#customer-history-rows').innerHTML=customerHistoryHtml(visits,$('#customer-search').value);
+  const filtered=rows.filter(r=>(!from||r.work_date>=from)&&(!to||r.work_date<=to)&&(!tid||r.therapist_id===tid)&&(!kind||repeatInfo(r,visits).kind===kind));
+  $('#rf-count').textContent=`${filtered.length}件 / 全${rows.length}件`;
+  table.innerHTML=filtered.map(r=>{
+   const repeat=repeatInfo(r,visits);
+   const status=reservationStatus(r,now),sms=r.status==='confirmed'?makeSmsUrl(r):'';
+   const final=r.price_finalized_at?`<br>延長：${esc(r.extension_minutes)}分 ／ ${yen(r.extension_fee)}<br>追加料金：${yen(r.additional_fee)}<br>割引：${yen(r.discount_amount||0)} ${esc(r.discount_reason||'')}<br><b>最終金額：${yen(r.final_amount)}</b>`:'';
+   return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br><b style="color:${repeat.kind==='repeat'?'#047857':'inherit'}">${esc(repeat.label)}</b><br>${reservationPriceLines(r).map(esc).join('<br>')}${final}<br><i>${esc(status)}</i></span><span>
+    ${!r.price_finalized_at?`<button data-re="${esc(r.id)}">編集</button>`:''}
+    ${status==='金額確認待ち'&&r.total_amount!=null?`<button data-rf="${esc(r.id)}">金額を確認</button>`:''}
+    ${sms&&status==='確定'?`<button data-private-sms="${esc(r.id)}">専用URL付きSMSを作成</button>`:''}
+    <button data-rd="${esc(r.id)}">削除</button></span></div>`;
+  }).join('')||'<p>該当する予約はありません。</p>';
+  const next=rows.reduce((earliest,r)=>{
+   const at=r.status==='hold'?Date.parse(r.hold_expires_at):
+    r.status==='confirmed'&&!r.price_finalized_at?reservationEndAt(r):NaN;
+   return at>now?Math.min(earliest,at):earliest;
+  },Infinity);
+  if(Number.isFinite(next))statusTimer=setTimeout(render,Math.min(next-now,2147483647));
+ };
+ $('#customer-search').addEventListener('input',()=>{$('#customer-history-rows').innerHTML=customerHistoryHtml(customerVisits(rows,Date.now()),$('#customer-search').value)});
+ ['rf-from','rf-to','rf-therapist','rf-repeat'].forEach(id=>$('#'+id).addEventListener('change',render));
+ $('#rf-clear').onclick=()=>{$('#rf-from').value='';$('#rf-to').value='';$('#rf-therapist').value='';$('#rf-repeat').value='';render()};
+ $('#reservation-rows').onclick=async e=>{
+  const b=e.target,id=b.dataset.privateSms||b.dataset.re||b.dataset.rf||b.dataset.rd;if(!id)return;
+  const r=rows.find(x=>String(x.id)===id);
+  if(!r)return;
+  if(b.dataset.privateSms){await preparePrivateSms(r,b.parentElement,b)}
+  else if(b.dataset.re){clearTimeout(statusTimer);reservationForm(r)}
+  else if(b.dataset.rf){clearTimeout(statusTimer);reservationFinalPriceForm(r)}
+  else if(b.dataset.rd&&confirm('この予約を削除しますか？')){
+   const {error}=await sb.from('reservations').delete().eq('id',id);
+   if(error)alert('削除できませんでした：'+error.message);else reservationList();
+  }
+ };
+ render();
+ const panel=$('#candidate-cancellations');
+ try{
+  const [,mod]=await stageModules;
+  if(!panel.isConnected)return;
+  const mounted=mod.mountCancellationPanel(panel,mod.createAdminCancellationAdapter(sb,nm,async()=>{
+   const {data,error}=await fetchCustomerReservationRows();
+   if(error)throw Error('Reservation list unavailable');
+   rows=data||[];if(table.isConnected)render();
+  }));
+  mounted.reload();
+ }catch{if(panel.isConnected)panel.textContent='キャンセル申請を取得できません。';}
+}
+
+function reservationForm(r){
+ const mn=$('#mn');
+ if(!TH.length){alert('先にキャスト一覧へ登録してください');return}
+ const courseOptions=[60,70,90,120,150];
+ const courseFees={60:16000,70:18000,90:22000,120:27000,150:32000};
+ const oilOptions=[['ノーマルオイル',0],['ディープオイル',2000],['極みオイル',3000]];
+ const nominationFee=2000;
+ mn.innerHTML=`<form id="rf"><h2>予約を${r.id?'編集':'登録'}</h2>
+ <label>キャスト<select name="therapist_id" required>${TH.map(t=>`<option value="${esc(t.id)}" ${t.id===r.therapist_id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></label>
+ <label>予約日<input name="work_date" type="date" required value="${esc(r.work_date||dateText())}"></label>
+ <label>コース<select name="course_minutes">${courseOptions.map(n=>`<option value="${n}" ${Number(r.course_minutes||60)===n?'selected':''}>${n}分　${yen(courseFees[n])}</option>`).join('')}</select></label>
+ <label>指名<input value="指名料　${yen(nominationFee)}" disabled></label>
+ <label>オイル<select name="oil_type">${oilOptions.map(o=>`<option value="${o[0]}" ${(r.oil_type||'ノーマルオイル')===o[0]?'selected':''}>${o[0]}　${o[1]?'+'+yen(o[1]):'無料'}</option>`).join('')}</select></label>
+ <label>開始時間<select name="start_time" required><option value="">出勤情報を読み込み中…</option></select></label>
+ <label>お客様名（ニックネーム可）<input name="customer_name" required value="${esc(r.customer_name||'')}"></label>
+ <label>SMS送信先電話番号（受信したSMSの番号）<input name="customer_phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="例：09012345678" value="${esc(r.customer_phone||'')}"></label>
+ <p class="sms-help">予約確定後、この番号を宛先にしてSMS画面を開きます。${r.requested_coupon_id?' リピート割引はこのSMS送信元番号の過去来店履歴で判定します。':''}</p>
+ <label>支払い方法<input value="現金" disabled></label>
+ <section class="row" style="display:block"><p id="rend">料金を計算します。</p><h2 id="rtotal"></h2></section>
+ <p id="rmsg" class="m"></p><button class="p" id="rsave" disabled>予約を保存</button><button type="button" class="alt" id="rcancel">キャンセル</button></form>`;
+ const f=$('#rf'),timeSelect=f.elements.start_time,save=$('#rsave'),msg=$('#rmsg');
+ let busyReady=false;
+ function showPrice(){
+  const cm=Number(f.course_minutes.value),oil=oilOptions.find(o=>o[0]===f.oil_type.value);
+  const savedPrice=cm===Number(r.course_minutes)&&f.oil_type.value===r.oil_type&&
+   r.nomination_type==='本指名'&&r.course_amount!=null&&r.nomination_fee!=null&&r.oil_fee!=null&&r.total_amount!=null;
+  const course=savedPrice?r.course_amount:courseFees[cm],oilFee=savedPrice?r.oil_fee:oil[1];
+  const fee=savedPrice?r.nomination_fee:nominationFee,total=savedPrice?r.total_amount:course+fee+oilFee;
+  $('#rend').innerHTML='コース料金：'+yen(course)+'<br>指名料：'+yen(fee)+'<br>オイル料金：'+yen(oilFee);
+  const discount=Number(r.discount_amount||0);
+  if(r.requested_coupon_state==='pending')$('#rend').innerHTML+='<br>仮クーポン：'+esc(r.requested_coupon_title)+' −'+yen(r.requested_coupon_amount)+'（保存時に適用条件を判定）';
+  if(discount){
+   $('#rend').innerHTML+='<br>割引前合計：'+yen(total)+'<br>割引：'+esc(r.discount_reason||'')+' −'+yen(discount);
+  }
+  $('#rtotal').textContent=(discount?'割引後合計：':'合計：')+yen(total-discount);
+ }
+ async function loadSlots(){
+  busyReady=false;save.disabled=true;timeSelect.innerHTML='<option value="">空き時間を確認中…</option>';msg.textContent='';
+  const therapist=f.therapist_id.value,date=f.work_date.value;
+  if(!therapist||!date)return;
+  try{
+   const {data:shifts,error:shiftError}=await sb.from('schedule').select('start_time,end_time').eq('therapist_id',therapist).eq('work_date',date);
+   if(shiftError)throw shiftError;
+   if(!shifts||!shifts.length){
+    timeSelect.innerHTML='<option value="">出勤登録がありません</option>';
+    msg.textContent='先に出勤情報を登録してください。';
+    return;
+   }
+   
+   const from=dayShift(date,-1),to=dayShift(date,1);
+   const {data:reservations,error:reservationError}=await sb.from('reservations').select('id,work_date,start_time,end_time,start_day_offset,end_day_offset,status,hold_expires_at').eq('therapist_id',therapist).gte('work_date',from).lte('work_date',to);
+   if(reservationError)throw reservationError;
+   const existing=(reservations||[]).filter(x=>x.id!==r.id&&(x.status==='confirmed'||(x.status==='hold'&&x.hold_expires_at&&new Date(x.hold_expires_at)>new Date())));
+   const course=Number(f.course_minutes.value),available=[];
+   for(const shift of shifts){
+   const start=timeMin(shift.start_time);
+   let end=timeMin(shift.end_time);
+   if(end<=start)end+=1440;
+   for(let t=Math.ceil(start/15)*15;t+course<=end;t+=15){
+    const free=existing.every(x=>{
+     const diff=dateDifference(x.work_date,date);
+     const a=diff*1440+Number(x.start_day_offset||0)*1440+timeMin(x.start_time);
+     const b=diff*1440+Number(x.end_day_offset||0)*1440+timeMin(x.end_time);
+     return !(t<b+15&&a<t+course+15);
+    });
+    if(free)available.push(t);
+   }
+   }
+   const uniqueAvailable=[...new Set(available)].sort((a,b)=>a-b);
+   timeSelect.innerHTML=uniqueAvailable.length?uniqueAvailable.map(t=>{
+    const value=timeText(t),label=value+(t>=1440?'（翌日）':'');
+    const selected=r.id&&value===String(r.start_time).slice(0,5)&&Number(r.start_day_offset||0)===Math.floor(t/1440);
+    return `<option value="${t}" ${selected?'selected':''}>${label}</option>`;
+   }).join(''):'<option value="">空き時間がありません</option>';
+   busyReady=true;
+   save.disabled=!available.length;
+   if(!available.length)msg.textContent='この条件で予約できる時間がありません。';
+  }catch(e){
+   timeSelect.innerHTML='<option value="">空き時間を取得できません</option>';
+   msg.textContent='空き時間の確認に失敗しました：'+e.message;
+   busyReady=false;save.disabled=true;
+  }
+ }
+ f.therapist_id.onchange=loadSlots;
+ f.work_date.onchange=loadSlots;
+ f.course_minutes.onchange=()=>{showPrice();loadSlots()};
+ f.oil_type.onchange=showPrice;
+ $('#rcancel').onclick=reservationList;
+ f.onsubmit=async e=>{
+  e.preventDefault();
+  if(!busyReady||!timeSelect.value){alert('空き時間を確認してください。');return}
+  if(!f.customer_name.value.trim()){alert('お客様名を入力してください。');return}
+  const phone=f.customer_phone.value.trim();
+  if(!phone){alert('SMS送信先の電話番号を入力してください。');f.customer_phone.focus();return}
+  if(!/^[0-9+()\-\s]{9,20}$/.test(phone)){alert('電話番号の形式を確認してください。');f.customer_phone.focus();return}
+  const t=Number(timeSelect.value),startTime=timeText(t);
+  const course=Number(f.course_minutes.value);
+  save.disabled=true;msg.textContent='予約を保存しています…';
+  const {data:saved,error}=await sb.rpc('admin_save_priced_reservation',{
+   p_reservation_id:r.id||null,
+   p_therapist_id:f.therapist_id.value,
+   p_work_date:f.work_date.value,
+   p_start_time:startTime,
+   p_course_minutes:course,
+   p_customer_name:f.customer_name.value.trim(),
+   p_customer_phone:phone,
+   p_oil_type:f.oil_type.value,
+   p_nomination_type:'本指名'
+  });
+  if(!f.isConnected)return;
+  if(error||!saved?.id){
+   save.disabled=false;
+   msg.textContent='保存できませんでした：'+(error?.message||'保存済みの予約を確認できませんでした。');
+   return;
+  }
+
+  mn.innerHTML=`<h2>予約を保存しました</h2>
+  <div class="sms-success">
+   <b>予約登録が完了しました。</b>
+   <p>${esc(saved.work_date)}　${esc(reservationTimeLabel(saved))}</p>
+   <p>${esc(nm(saved.therapist_id))} ／ ${esc(saved.course_minutes)}分</p>
+   <p>${reservationPriceLines(saved).map(esc).join('<br>')}</p>
+   <p>宛先：${esc(saved.customer_phone)}</p>
+   <p>予約が保存されました。次にお客様専用URL付きSMSを作成してください。</p>
+   <button class="p" id="prepare-sms">専用URL付きSMSを作成</button>
+  </div>
+  <button class="p" id="back-reservations">予約一覧に戻る</button>`;
+  $('#back-reservations').onclick=reservationList;
+
+  $('#prepare-sms').onclick=()=>preparePrivateSms(saved,$('.sms-success'),$('#prepare-sms'));
+ };
+ showPrice();
+ loadSlots();
+}
+
+async function reservationFinalPriceForm(r){
+ const mn=$('#mn');
+ mn.innerHTML=`<form id="final-price-form"><h2>予約の金額確認</h2>
+ <p>${esc(r.work_date)}　${esc(reservationTimeLabel(r))} ／ ${esc(nm(r.therapist_id))} ／ ${esc(r.course_minutes)}分</p>
+ <p>${reservationPriceLines(r).map(esc).join('<br>')}</p>
+ <label>延長時間（分）<input name="extension_minutes" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <label>延長料金（円）<input name="extension_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <label>その他の追加料金（円）<input name="additional_fee" type="number" value="0" min="0" max="2147483647" step="1" required></label>
+ <fieldset><legend>割引</legend><select name="coupon"><option value="">手入力・割引なし</option></select><div style="display:flex;gap:8px"><input name="discount_amount" aria-label="割引金額" type="number" min="0" max="2147483647" step="1" value="0" required style="width:40%"><input name="discount_reason" placeholder="割引理由" style="width:60%"></div></fieldset>
+ <p id="final-amount"></p><p id="final-price-message" class="m" role="status"></p>
+ <button class="p" id="final-price-save">金額を確定する</button>
+ <button type="button" class="alt" id="final-price-cancel">予約一覧に戻る</button></form>`;
+ const f=$('#final-price-form'),save=$('#final-price-save'),msg=$('#final-price-message');
+ f.discount_amount.value=Number(r.discount_amount||0);f.discount_reason.value=r.discount_reason||"";
+ const amount=()=>Number(r.total_amount)+Number(f.extension_fee.value)+Number(f.additional_fee.value)-Number(f.discount_amount.value);
+ const showTotal=()=>{$('#final-amount').textContent='最終金額：'+yen(amount())};
+ f.oninput=showTotal;
+ const {data:coupons,error:couponError}=await sb.from('coupons').select('id,title,discount_amount,use_start_on,use_end_on,eligibility').eq('active',true);
+ if(!f.isConnected)return;
+ if(couponError)msg.textContent='クーポン取得失敗：手入力できます。';
+ const {data:history,error:historyError}=await fetchCustomerReservationRows();
+ if(!f.isConnected)return;
+ const prior=historyError?0:repeatInfo(r,customerVisits(history,Date.now())).count;
+ if(historyError)msg.textContent='来店履歴を取得できません。新しいリピート割引は選択できません。';
+ const eligible=(coupons||[]).filter(c=>(!c.use_start_on||c.use_start_on<=r.work_date)&&(!c.use_end_on||c.use_end_on>=r.work_date)&&(c.eligibility!=='repeat'||prior>=1));
+ eligible.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.title;f.coupon.appendChild(o)});
+ f.coupon.onchange=()=>{const c=eligible.find(c=>c.id===f.coupon.value);f.discount_amount.value=c?.discount_amount??0;f.discount_reason.value=c?.title||'';showTotal()};
+ $('#final-price-cancel').onclick=reservationList;
+ f.onsubmit=async e=>{
+  e.preventDefault();
+  if(save.disabled)return;
+  if(Number(f.extension_minutes.value)===0&&Number(f.extension_fee.value)>0){
+   msg.textContent='延長料金がある場合は延長時間を入力してください。';
+   return;
+  }
+  if(amount()<0){msg.textContent='割引金額が合計を超えています。';return;}
+  if(!confirm('最終金額 '+yen(amount())+' で確定しますか？'))return;
+  save.disabled=true;
+  const {error}=await sb.rpc('admin_finalize_reservation_price',{
+   p_reservation_id:r.id,p_expected_total:Number(r.total_amount),
+   p_extension_minutes:Number(f.extension_minutes.value),
+   p_extension_fee:Number(f.extension_fee.value),
+   p_additional_fee:Number(f.additional_fee.value),p_discount_amount:Number(f.discount_amount.value),p_discount_reason:f.discount_reason.value.trim()
+  });
+  if(!f.isConnected)return;
+  if(error){
+   msg.textContent='金額を確定できませんでした：'+error.message;
+   save.disabled=false;
+   return;
+  }
+  reservationList();
+ };
+ showTotal();
+}
+
+/* 報酬管理 */
+function reservationEndDate(r){
+ const offset=Number(r.end_day_offset||0);
+ const date=dayShift(r.work_date,offset);
+ const time=String(r.end_time||'').slice(0,5);
+ if(!date||!time)return null;
+ const result=new Date(date+'T'+time+':00');
+ return Number.isNaN(result.getTime())?null:result;
+}
+
+function storeSalesMetrics(rows){
+ return rows.reduce((total,r)=>({
+  gross:total.gross+Number(r.gross_amount),
+  reward:total.reward+Number(r.reward_amount),
+  store:total.store+Number(r.store_amount),
+  discount:total.discount+Number(r.discount_amount||0),
+  count:total.count+1
+ }),{gross:0,reward:0,store:0,count:0,discount:0});
+}
+
+function storeSalesTotals(grossLabel,total){
+ return [[grossLabel,yen(total.gross)],['キャスト報酬合計',yen(total.reward)],
+  ['店舗取り分',yen(total.store)],['施術件数',total.count+'件'],['店舗負担割引額',yen(total.discount)]];
+}
+
+function storeSalesByCast(rows){
+ const groups=new Map();
+ for(const row of rows){
+  const id=row.therapist_id;
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(row);
+ }
+ return [...groups].map(([id,group])=>({id,...storeSalesMetrics(group)}))
+  .sort((a,b)=>b.gross-a.gross||b.count-a.count||String(a.id).localeCompare(String(b.id)));
+}
+
+const STORE_EXPENSE_CATEGORIES={rent:'家賃',utilities:'光熱費',advertising:'広告費',supplies:'消耗品費',manager_salary:'店長給与',other:'その他'};
+const STORE_RESERVE_TARGET=100000;
+function storeProfitMetrics(sales,expenses){
+ const totals=storeSalesMetrics(sales);
+ const expense=expenses.filter(e=>!e.voided_at).reduce((n,e)=>n+Number(e.amount),0);
+ const profit=totals.store-expense;
+ return {...totals,expense,profit,afterReserve:profit-STORE_RESERVE_TARGET};
+}
+function nextExpenseMonth(month){
+ const [year,m]=month.split('-').map(Number);
+ return (m===12?year+1:year)+'-'+String(m===12?1:m+1).padStart(2,'0');
+}
+function loadStoreExpenses(panel,sales){
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short'}).format(new Date());
+ panel.innerHTML=`<label>集計月 <input type="month" data-expense-month value="${today.slice(0,7)}" required></label>
+  <div class="reward-summary" data-expense-summary aria-live="polite"></div>
+  <p class="sms-help">確定済み売上から登録済み経費を差し引いた税引前の概算です。内部留保は費用ではなく、月10万円の確保目標として別表示します。</p>
+  <form data-expense-form class="reward-card">
+   <b>経費を登録</b>
+   <label>支出日<input type="date" name="expense_date" value="${today}" required></label>
+   <label>区分<select name="category">${Object.entries(STORE_EXPENSE_CATEGORIES).map(([id,name])=>`<option value="${id}">${name}</option>`).join('')}</select></label>
+   <label>金額（円）<input name="amount" type="number" inputmode="numeric" min="1" max="100000000" step="1" required></label>
+   <label>メモ（任意）<input name="description" maxlength="200" type="text"></label>
+   <button type="submit" class="p">経費を登録</button>
+  </form>
+  <p data-expense-status role="status"></p><div data-expense-list></div>`;
+ const monthInput=panel.querySelector('[data-expense-month]'),form=panel.querySelector('form'),status=panel.querySelector('[data-expense-status]'),list=panel.querySelector('[data-expense-list]'),summary=panel.querySelector('[data-expense-summary]');
+ const submit=form.querySelector('button');
+ let revision=0,busy=false;
+ const refresh=async()=>{
+  const mark=++revision,month=monthInput.value;
+  summary.innerHTML='';list.innerHTML='';submit.disabled=true;
+  if(!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)){status.textContent='集計月を選択してください。';return;}
+  status.textContent='経費を読み込み中…';
+  const entries=[];let cursor;
+  try{
+   for(;;){
+    const q=sb.from('store_expenses').select('id,expense_date,category,description,amount,voided_at').gte('expense_date',month+'-01').lt('expense_date',nextExpenseMonth(month)+'-01').is('voided_at',null).order('id').limit(500);
+    const {data,error}=await (cursor?q.gt('id',cursor):q);
+    if(mark!==revision||!panel.isConnected)return;
+    if(error)throw error;
+    entries.push(...data);if(data.length<500)break;cursor=data.at(-1).id;
+   }
+   const m=storeProfitMetrics(sales.filter(s=>s.service_date.slice(0,7)===month),entries);
+   summary.innerHTML=[['確定売上',m.gross],['キャスト報酬',m.reward],['店舗取り分',m.store],['登録済み経費',m.expense],['概算利益（税引前）',m.profit],['内部留保目標',STORE_RESERVE_TARGET],['留保目標差引後',m.afterReserve]].map(([label,value])=>`<div><span>${label}</span><b>${yen(value)}</b></div>`).join('');
+   const sorted=entries.sort((a,b)=>b.expense_date.localeCompare(a.expense_date));
+   list.innerHTML=sorted.map(e=>`<section class="reward-card"><b>${esc(e.expense_date)}　${esc(STORE_EXPENSE_CATEGORIES[e.category]||'その他')}</b><p>${yen(e.amount)}</p><p>${esc(e.description)}</p><div class="reward-actions"><button type="button" data-expense-void="${esc(e.id)}">登録を取り消す</button></div></section>`).join('')||'<p>登録済み経費はありません。</p>';
+   status.textContent=entries.length+'件の経費を表示中';submit.disabled=busy;
+  }catch(e){if(mark===revision&&panel.isConnected){status.textContent='経費を取得できません。利益は表示していません。再読み込みしてください。';submit.disabled=true;}}
+ };
+ monthInput.addEventListener('change',()=>{if(monthInput.value)form.elements.expense_date.value=monthInput.value===today.slice(0,7)?today:monthInput.value+'-01';refresh();});
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(busy||submit.disabled)return;
+  const d=new FormData(form),expense_date=String(d.get('expense_date')),category=String(d.get('category')),amount=Number(d.get('amount')),description=String(d.get('description')).trim();
+  if(!expense_date.startsWith(monthInput.value+'-')||!Object.hasOwn(STORE_EXPENSE_CATEGORIES,category)||!Number.isInteger(amount)||amount<1||amount>100000000||description.length>200){status.textContent='選択した月の日付・金額・区分を確認してください。';return;}
+  busy=true;submit.disabled=true;monthInput.disabled=true;let message='経費を登録しました。';
+  try{const {error}=await sb.from('store_expenses').insert({expense_date,category,amount,description});if(error)throw error;form.elements.amount.value='';form.elements.description.value='';}
+  catch(e){message='登録結果を確認できません。重複防止のため一覧を再確認してください。';}
+  finally{busy=false;monthInput.disabled=false;await refresh();if(panel.isConnected)status.textContent=message+' '+status.textContent;}
+ });
+ list.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-expense-void]');if(!b||busy||!confirm('この経費の登録を取り消しますか？'))return;
+  busy=true;submit.disabled=true;monthInput.disabled=true;b.disabled=true;let message='経費の取り消しを処理しました。';
+  try{const {error}=await sb.from('store_expenses').update({voided_at:new Date().toISOString()}).eq('id',b.dataset.expenseVoid).is('voided_at',null);if(error)throw error;}
+  catch(e){message='取り消し結果を確認できません。再読み込みしてください。';}
+  finally{busy=false;monthInput.disabled=false;await refresh();if(panel.isConnected)status.textContent=message+' '+status.textContent;}
+ });
+ refresh();
+}
+
+async function loadStoreSales(section){
+ const rows=[];
+ const pageSize=500;
+ let cursor;
+ for(;;){
+  const query=sb.from('store_sales')
+   .select('reservation_id,therapist_id,service_date,gross_amount,reward_amount,store_amount,confirmed_at,discount_amount,discount_reason')
+   .order('reservation_id').limit(pageSize);
+  const {data,error}=await (cursor?query.gt('reservation_id',cursor):query);
+  if(!section.isConnected)return;
+  if(error){
+   section.querySelector('[role="status"]').textContent='店舗売上を取得できません：'+error.message;
+   return;
+  }
+  rows.push(...data);
+  if(data.length<pageSize)break;
+  cursor=data.at(-1).reservation_id;
+ }
+ rows.sort((a,b)=>b.service_date.localeCompare(a.service_date));
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short'}).format(new Date());
+ const aggregate=(length)=>{
+  const groups=new Map();
+  for(const row of rows){
+   const date=row.service_date.slice(0,length);
+   if(!groups.has(date))groups.set(date,[]);
+   groups.get(date).push(row);
+  }
+  return [...groups].map(([date,group])=>`<section class="reward-card"><b>${esc(date)}</b>
+   ${storeSalesTotals('総売上',storeSalesMetrics(group)).map(([label,value])=>`<p>${label}：${value}</p>`).join('')}
+  </section>`).join('')||'<p>集計対象の売上はありません。</p>';
+ };
+ const history=rows.slice().sort((a,b)=>Date.parse(b.confirmed_at)-Date.parse(a.confirmed_at)).map(row=>
+  `<section class="reward-card">
+   <b>${esc(row.service_date)}　${esc(nm(row.therapist_id))}</b>
+   <p>売上確定日時：${esc(formatJstDate(row.confirmed_at))}</p>
+   <p>お客様の最終支払い金額：${yen(row.gross_amount)}</p>
+   <p>キャスト報酬：${yen(row.reward_amount)}</p>
+   <p>店舗取り分：${yen(row.store_amount)}</p><p>店舗負担割引：${yen(row.discount_amount||0)} ${esc(row.discount_reason||'')}</p>
+  </section>`
+ ).join('')||'<p>店舗売上確定履歴はありません。</p>';
+ section.querySelector('[role="status"]').outerHTML=`
+  <p class="sms-help">出勤日（営業日）を基準に、確定済みの売上を集計します。</p>
+  <div role="group" aria-label="店舗売上の集計期間" style="display:flex;gap:8px;margin:8px 0">
+   <button type="button" class="p" data-store-period="today" aria-pressed="false" style="flex:1">本日</button>
+   <button type="button" class="p" data-store-period="month" aria-pressed="true" style="flex:1">今月</button>
+   <button type="button" class="p" data-store-period="all" aria-pressed="false" style="flex:1">累計</button>
+  </div>
+  <div class="reward-summary" data-store-summary aria-live="polite"></div>
+  <details class="reward-history" open>
+   <summary>キャスト別売上分析</summary>
+   <div data-store-analysis aria-live="polite"></div>
+  </details>
+  <details class="reward-history"><summary>経費・利益管理</summary><div data-store-expenses></div></details>
+  <details class="reward-history"><summary>日別集計</summary>${aggregate(10)}</details>
+  <details class="reward-history"><summary>月別集計</summary>${aggregate(7)}</details>
+  <details class="reward-history"><summary>店舗売上確定履歴を開く（${rows.length}件）</summary>${history}</details>`;
+ const buttons=section.querySelectorAll('[data-store-period]');
+ const renderPeriod=(period)=>{
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short'}).format(new Date());
+  const selected=period==='today'?rows.filter(r=>r.service_date===date):period==='month'?rows.filter(r=>r.service_date.slice(0,7)===date.slice(0,7)):rows;
+  const label=period==='today'?'本日の総売上':period==='month'?'今月の総売上':'累計総売上';
+  section.querySelector('[data-store-summary]').innerHTML=storeSalesTotals(label,storeSalesMetrics(selected)).map(([label,value])=>`<div><span>${label}</span><b>${value}</b></div>`).join('');
+  const total=storeSalesMetrics(selected);
+  section.querySelector('[data-store-analysis]').innerHTML=
+   `<section class="reward-card"><b>平均客単価：${total.count?yen(Math.round(total.gross/total.count)):'—'}</b></section>`+
+   (storeSalesByCast(selected).map(c=>`<section class="reward-card">
+    <b>${esc(nm(c.id)==='?'?'登録名不明（ID: '+String(c.id??'なし')+'）':nm(c.id))}</b>
+    <p>確定売上：${yen(c.gross)}</p><p>施術件数：${c.count}件</p>
+    <p>平均客単価：${yen(Math.round(c.gross/c.count))}</p>
+    <p>キャスト報酬：${yen(c.reward)}</p><p>店舗取り分：${yen(c.store)}</p>
+   </section>`).join('')||'<p>集計対象の売上はありません。</p>');
+  buttons.forEach(b=>{const active=b.dataset.storePeriod===period;b.setAttribute('aria-pressed',String(active));b.style.opacity=active?'1':'0.6';});
+ };
+ buttons.forEach(b=>b.addEventListener('click',()=>renderPeriod(b.dataset.storePeriod)));
+ renderPeriod('month');
+ const expenseDetails=section.querySelector('[data-store-expenses]').parentElement;
+ expenseDetails.addEventListener('toggle',()=>{if(expenseDetails.open&&!expenseDetails.dataset.loaded){expenseDetails.dataset.loaded='1';loadStoreExpenses(expenseDetails.querySelector('[data-store-expenses]'),rows);}});
+}
+
+async function rewardList(){
+ const mn=$('#mn');
+ mn.innerHTML='<h2>売上管理</h2><p>読み込み中…</p>';
+
+ const [reservationResult,rewardResult]=await Promise.all([
+  sb.from('reservations').select('*').order('work_date',{ascending:false}),
+  sb.from('reward_records').select('*').order('confirmed_at',{ascending:false})
+ ]);
+
+ if(reservationResult.error){
+  mn.innerHTML='<h2>売上管理</h2><p class="m">予約データを取得できません：'+esc(reservationResult.error.message)+'</p>';
+  return;
+ }
+ if(rewardResult.error){
+  mn.innerHTML='<h2>売上管理</h2><p class="m">報酬データを取得できません：'+esc(rewardResult.error.message)+'</p>';
+  return;
+ }
+
+ const reservations=reservationResult.data||[];
+ const allRecords=rewardResult.data||[];
+ const deletedMarker='[MOONone報酬削除済み]';
+
+ /* 削除済み報酬は表示・集計から除外する */
+ const records=allRecords.filter(r=>!String(r.notes||'').includes(deletedMarker));
+ const now=new Date();
+
+ const total=records.reduce((sum,r)=>sum+Number(r.reward_amount||0),0);
+ const paid=records.filter(r=>r.payout_status==='paid').reduce((sum,r)=>sum+Number(r.reward_amount||0),0);
+ const unpaid=records.filter(r=>r.payout_status==='unpaid').reduce((sum,r)=>sum+Number(r.reward_amount||0),0);
+
+ const totals={};
+ records.forEach(r=>{
+  const id=String(r.therapist_id);
+  if(!totals[id])totals[id]={total:0,paid:0,unpaid:0,count:0};
+  const amount=Number(r.reward_amount||0);
+  totals[id].total+=amount;
+  totals[id].count++;
+  if(r.payout_status==='paid')totals[id].paid+=amount;
+  else totals[id].unpaid+=amount;
+ });
+
+ /* 削除済み報酬も予約との紐付けは残し、未確定に戻さない */
+ const recorded=new Set(allRecords.map(r=>String(r.reservation_id)));
+ const eligible=reservations.filter(r=>{
+  const end=reservationEndDate(r);
+  return r.status==='confirmed'&&end&&end<=now&&!recorded.has(String(r.id));
+ });
+
+ const unpaidRecords=records.filter(r=>r.payout_status==='unpaid');
+ const paidRecords=records.filter(r=>r.payout_status==='paid');
+
+ mn.innerHTML=`
+ <h2>売上管理</h2>
+ <button class="p" id="reward-refresh">更新</button>
+ <section class="reward-card" id="store-sales" aria-labelledby="store-sales-title">
+  <h3 id="store-sales-title">店舗売上</h3>
+  <p role="status">店舗売上を読み込み中…</p>
+ </section>
+ <h3>キャスト報酬管理</h3>
+
+ <div class="reward-summary">
+  <div><span>報酬合計</span><b>${yen(total)}</b></div>
+  <div><span>支払済み</span><b>${yen(paid)}</b></div>
+  <div><span>未払い</span><b>${yen(unpaid)}</b></div>
+ </div>
+
+ <h3>キャスト別累計</h3>
+ ${TH.map(t=>{
+  const v=totals[String(t.id)];
+  if(!v)return '';
+  return `<section class="reward-card">
+   <b>${esc(t.name)}</b>
+   <p>報酬合計：${yen(v.total)}</p>
+   <p>支払済み：${yen(v.paid)}</p>
+   <p>未払い：${yen(v.unpaid)}</p>
+   <p>確定件数：${v.count}件</p>
+  </section>`;
+ }).join('')||'<p>まだ報酬履歴がありません。</p>'}
+
+ <h3>報酬未確定の予約</h3>
+ <p class="sms-help">施術終了時刻を過ぎた確定予約のみ表示します。</p>
+ <div>
+ ${eligible.map(r=>`
+  <section class="reward-card">
+   <b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b>
+   <p>${esc(r.start_time)}〜${esc(r.end_time)}${Number(r.end_day_offset||0)?'（翌日終了）':''}</p>
+   <p>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分</p>
+   <p>予約料金：${yen(r.total_amount)}</p>
+   <div class="reward-actions">
+    ${r.price_finalized_at&&r.final_amount!=null
+     ?`<button class="primary" data-confirm-reward="${esc(r.id)}">報酬確定</button>`
+     :'<p>予約管理でお客様の最終金額を確定してください。</p>'}
+   </div>
+  </section>
+ `).join('')||'<p>報酬確定できる予約はありません。</p>'}
+ </div>
+
+ <h3>未払い一覧</h3>
+ <p class="sms-help">報酬確定済みで、まだ支払いが完了していない報酬です。</p>
+ <div>
+ ${unpaidRecords.map(r=>`
+  <section class="reward-card">
+   <b>${esc(nm(r.therapist_id))}　${yen(r.reward_amount)}</b>
+   <p>報酬確定日時：${esc(formatJstDate(r.confirmed_at))}</p>
+   ${r.notes?`<p>内訳：${esc(r.notes)}</p>`:''}
+   <div class="reward-actions">
+    <button class="primary" data-paid="${esc(r.id)}">支払い完了</button>
+   </div>
+  </section>
+ `).join('')||'<p>未払いの報酬はありません。</p>'}
+ </div>
+
+ <h3>支払い済み一覧</h3>
+ <p class="sms-help">支払い済みの報酬だけ削除できます。個別削除または複数選択して一括削除できます。</p>
+ <div class="reward-actions" style="margin:8px 0">
+  <button class="primary" id="delete-paid-selected" type="button">選択した支払い済みを削除</button>
+ </div>
+ <div>
+ ${paidRecords.map(r=>`
+  <section class="reward-card">
+   <label style="display:flex;align-items:center;gap:8px;margin:0">
+    <input type="checkbox" data-delete-paid-select="${esc(r.id)}" style="width:20px;height:20px;margin:0">
+    <b>${esc(nm(r.therapist_id))}　${yen(r.reward_amount)}</b>
+   </label>
+   <p>報酬確定日時：${esc(formatJstDate(r.confirmed_at))}</p>
+   <p>支払日時：${esc(formatJstDate(r.paid_at))}</p>
+   ${r.notes?`<p>内訳：${esc(r.notes)}</p>`:''}
+   <div class="reward-actions"><button data-delete-paid-one="${esc(r.id)}" type="button">この報酬を削除</button></div>
+  </section>
+ `).join('')||'<p>支払い済みの報酬はありません。</p>'}
+ </div>
+
+ <details class="reward-history">
+  <summary>報酬確定履歴を開く（${records.length}件）</summary>
+  <div>
+  ${records.map(r=>`
+   <section class="reward-card">
+    <b>${esc(nm(r.therapist_id))}　${yen(r.reward_amount)}</b>
+    <p>確定日時：${esc(formatJstDate(r.confirmed_at))}</p>
+    <p><span class="reward-status">${r.payout_status==='paid'?'支払済み':'未払い'}</span></p>
+    ${r.paid_at?`<p>支払日時：${esc(formatJstDate(r.paid_at))}</p>`:''}
+    ${r.notes?`<p>内訳：${esc(r.notes)}</p>`:''}
+    <div class="reward-actions">
+     ${r.payout_status==='paid'
+      ?`<button data-unpay="${esc(r.id)}">未払いに戻す</button>`
+      :`<button class="primary" data-paid="${esc(r.id)}">支払い完了</button>`}
+    </div>
+   </section>
+  `).join('')||'<p>報酬履歴はありません。</p>'}
+  </div>
+ </details>
+ `;
+
+ $('#reward-refresh').onclick=rewardList;
+ loadStoreSales($('#store-sales'));
+
+ mn.onclick=async e=>{
+  const b=e.target;
+
+  if(b.dataset.confirmReward){
+   const id=b.dataset.confirmReward;
+   const r=reservations.find(x=>String(x.id)===id);
+   if(!r)return;
+
+   const end=reservationEndDate(r);
+   if(r.status!=='confirmed'||!end||end>new Date()){
+    alert('施術終了前の予約、または確定していない予約です。');
+    return;
+   }
+
+   const baseRewards={60:10000,70:11000,90:14000,120:17000,150:20000};
+   const course=Number(r.course_minutes);
+   const base=baseRewards[course];
+   if(!base){
+    alert('このコース時間の基本報酬が設定されていません。');
+    return;
+   }
+
+   const nomination=2000;
+   const oilRewards={'ノーマルオイル':0,'ディープオイル':2000,'極みオイル':3000};
+   const oilType=String(r.oil_type||'ノーマルオイル');
+   if(!Object.prototype.hasOwnProperty.call(oilRewards,oilType)){
+    alert('オイルの種類を確認できません。報酬を確定できません。');
+    return;
+   }
+
+   const oil=oilRewards[oilType];
+   const amount=base+nomination+oil;
+   const breakdown='基本報酬 '+base+'円 / 指名料 '+nomination+'円 / '+oilType+' '+oil+'円';
+
+   if(!confirm(
+    nm(r.therapist_id)+' の報酬を自動計算しました。\n\n'+
+    '基本報酬：'+yen(base)+'\n'+
+    '指名バック：'+yen(nomination)+'\n'+
+    'オイルバック：'+yen(oil)+'\n'+
+    '合計：'+yen(amount)+'\n\n'+
+    'この金額で確定しますか？'
+   ))return;
+
+   const {error}=await sb.from('reward_records').insert({
+    reservation_id:String(r.id),
+    therapist_id:r.therapist_id,
+    reward_amount:amount,
+    payout_status:'unpaid',
+    notes:breakdown
+   });
+
+   if(error){
+    alert('報酬確定に失敗しました：'+error.message);
+    return;
+   }
+
+   alert('報酬と店舗売上を確定しました。');
+   rewardList();
+   return;
+  }
+
+  if(b.dataset.paid){
+   if(!confirm('この報酬を支払済みにしますか？'))return;
+   const {error}=await sb.from('reward_records')
+    .update({payout_status:'paid',paid_at:new Date().toISOString()})
+    .eq('id',b.dataset.paid);
+   if(error){alert('更新できませんでした：'+error.message);return}
+   rewardList();
+   return;
+  }
+
+  /* 個別削除：物理削除せず、notesに削除済みマーカーを保存 */
+  if(b.dataset.deletePaidOne){
+   if(!confirm('この支払い済み報酬を報酬管理から削除します。予約履歴との紐付けは残ります。よろしいですか？'))return;
+
+   const target=allRecords.find(r=>String(r.id)===String(b.dataset.deletePaidOne));
+   if(!target){
+    alert('対象の報酬が見つかりません。');
+    return;
+   }
+   if(target.payout_status!=='paid'){
+    alert('支払い済みの報酬だけ削除できます。');
+    return;
+   }
+   if(String(target.notes||'').includes(deletedMarker)){
+    alert('この報酬はすでに削除されています。');
+    rewardList();
+    return;
+   }
+
+   const nextNotes=[String(target.notes||'').trim(),deletedMarker].filter(Boolean).join('\n');
+   const {error}=await sb.from('reward_records')
+    .update({notes:nextNotes})
+    .eq('id',b.dataset.deletePaidOne)
+    .eq('payout_status','paid');
+
+   if(error){
+    alert('削除できませんでした：'+error.message);
+    return;
+   }
+
+   alert('支払い済み報酬を報酬管理から削除しました。予約履歴との紐付けは残っています。');
+   rewardList();
+   return;
+  }
+
+  /* 複数選択削除：選択された支払い済み報酬だけを論理削除 */
+  if(b.id==='delete-paid-selected'){
+   const ids=Array.from(mn.querySelectorAll('[data-delete-paid-select]:checked'))
+    .map(el=>el.dataset.deletePaidSelect)
+    .filter(Boolean);
+
+   if(!ids.length){
+    alert('削除する報酬を選択してください。');
+    return;
+   }
+
+   const targets=ids
+    .map(id=>allRecords.find(r=>String(r.id)===String(id)))
+    .filter(r=>r&&r.payout_status==='paid'&&!String(r.notes||'').includes(deletedMarker));
+
+   if(!targets.length){
+    alert('削除できる支払い済み報酬がありません。');
+    return;
+   }
+
+   if(!confirm('選択した支払い済み報酬 '+targets.length+'件を報酬管理から削除します。予約履歴との紐付けは残ります。よろしいですか？'))return;
+
+   const results=await Promise.all(targets.map(r=>{
+    const nextNotes=[String(r.notes||'').trim(),deletedMarker].filter(Boolean).join('\n');
+    return sb.from('reward_records')
+     .update({notes:nextNotes})
+     .eq('id',r.id)
+     .eq('payout_status','paid');
+   }));
+
+   const failed=results.find(x=>x.error);
+   if(failed){
+    alert('一部または全部の削除に失敗しました：'+failed.error.message+'。一覧を更新して状態を確認してください。');
+    rewardList();
+    return;
+   }
+
+   alert(targets.length+'件の支払い済み報酬を報酬管理から削除しました。予約履歴との紐付けは残っています。');
+   rewardList();
+   return;
+  }
+
+  if(b.dataset.unpay){
+   if(!confirm('未払いに戻しますか？'))return;
+   const {error}=await sb.from('reward_records')
+    .update({payout_status:'unpaid',paid_at:null})
+    .eq('id',b.dataset.unpay);
+   if(error){alert('更新できませんでした：'+error.message);return}
+   rewardList();
+  }
+ };
+}
+
+async function boot(){
+ const{data:{session}}=await sb.auth.getSession();
+ if(!session)return login();
+ const{data:ok}=await sb.rpc('is_admin');
+ if(!ok)return denied(session.user);
+ const{data}=await sb.from('therapists').select('id,name').order('sort');
+ TH=data||[];
+ shell();
+}
+
+function login(m=''){
+ app.innerHTML=`<form id="lf" class="box"><h1>MOONone 管理</h1><p class="m">${m}</p><label>メールアドレス<input name="em" type="email" required autocomplete="username"></label><label>パスワード<input name="pw" type="password" required autocomplete="current-password"></label><button>ログイン</button><button type="button" id="gh" class="alt">GitHubでログイン</button></form>`;
+ $('#lf').onsubmit=async e=>{
+  e.preventDefault();
+  const{error}=await sb.auth.signInWithPassword({email:e.target.em.value,password:e.target.pw.value});
+  error?login('ログインに失敗しました'):boot();
+ };
+ $('#gh').onclick=()=>sb.auth.signInWithOAuth({provider:'github',options:{redirectTo:location.origin+location.pathname}});
+}
+
+function denied(u){
+ app.innerHTML=`<div class="box"><h1>管理者未登録</h1><p>このアカウントはまだ管理者に登録されていません。Supabase の SQL Editor で次を実行してください。</p><pre>insert into public.admins(user_id) values ('${esc(u.id)}');</pre><button id="lo">ログアウト</button></div>`;
+ $('#lo').onclick=out;
+}
+async function out(){await sb.auth.signOut();login()}
+
+function shell(){
+ app.innerHTML=`<header><b>MOONone 管理</b><span><button id="lo">ログアウト</button></span></header><nav>${Object.entries(T).map(([k,c])=>`<button data-t="${k}" class="${k===tab?'on':''}">${c.l}</button>`).join('')}</nav><main id="mn"></main>`;
+ $('#lo').onclick=out;
+ document.querySelector('nav').onclick=e=>{
+  const k=e.target.dataset.t;
+  if(k){tab=k;shell()}
+ };
+ list();
+}
+
+async function list(){
+ const c=T[tab],mn=$('#mn');
+ mn.innerHTML='読み込み中…';
+ if(c.reservation)return reservationList();
+ if(c.rewards)return rewardList();
+
+ const{data,error}=await sb.from(tab).select('*').order(c.o[0],{ascending:!!c.o[1]});
+ if(error)return mn.innerHTML=`<p class="m">${esc(error.message)}</p>`;
+ mn.innerHTML=`<button class="p" id="nw">＋ 新規追加</button>`+(data.map(r=>`<div class="row"><span>${esc(c.s(r))}</span><span><button data-e="${esc(r.id)}">編集</button> <button data-d="${esc(r.id)}">削除</button></span></div>`).join('')||'<p>まだありません。</p>');
+ $('#nw').onclick=()=>form({active:true,posted_on:ymd(new Date()),posted_at:new Date().toISOString(),sort:0});
+ mn.onclick=async e=>{
+  const b=e.target,id=b.dataset.e||b.dataset.d;
+  if(!id)return;
+  if(b.dataset.e)form(data.find(r=>r.id===id));
+  else if(confirm('削除します。よろしいですか?')){
+   const{error}=await sb.from(tab).delete().eq('id',id);
+   error?alert(error.message):list();
+  }
+ };
+}
+
+const inp=([k,l,t],v)=>{
+ let h;
+ if(t==='coupon-eligibility')h=`<select name="${k}" required><option value="all" ${v!=='repeat'?'selected':''}>全員</option><option value="repeat" ${v==='repeat'?'selected':''}>2回目以降（SMS確認後に確定）</option></select>`;
+ else if(t==='area')h=`<textarea name="${k}" rows="4">${esc(v)}</textarea>`;
+ else if(t==='bool')h=`<input type="checkbox" name="${k}" ${v?'checked':''}>`;
+ else if(t==='th')h=`<select name="${k}">${TH.map(x=>`<option value="${esc(x.id)}" ${x.id===v?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`;
+ else if(t==='img')h=`<input type="hidden" name="${k}" value="${esc(v)}">${v?`<img class="pv" src="${esc(v)}">`:''}<input type="file" accept="image/*" data-k="${k}">`;
+ else if(t==='time'){
+  const selected=String(v|| (k==='start_time'?'12:00':'20:00')).slice(0,5);
+  h=`<select name="${k}" required>${Array.from({length:96},(_,i)=>{
+   const value=timeText(i*15);
+   return `<option value="${value}" ${value===selected?'selected':''}>${value}</option>`;
+  }).join('')}</select>`;
+ }
+ else h=`<input name="${k}" type="${{date:'date',num:'number',dt:'datetime-local'}[t]||'text'}" ${t==='num'?'step="any"':''} value="${esc(t==='tags'?(v||[]).join(','):t==='dt'&&v?lt(v):v)}">`;
+ return `<label>${l}${h}</label>`;
+};
+
+async function up(file){
+ const im=await createImageBitmap(file),s=Math.min(1,1200/Math.max(im.width,im.height)),cv=document.createElement('canvas');
+ cv.width=im.width*s;cv.height=im.height*s;
+ cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);
+ const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85)),p=tab+'/'+crypto.randomUUID()+'.jpg';
+ const {error}=await sb.storage.from('photos').upload(p,b,{contentType:'image/jpeg'});
+ if(error)throw error;
+ return sb.storage.from('photos').getPublicUrl(p).data.publicUrl;
+}
+
+function form(r){
+ const c=T[tab],mn=$('#mn');
+ if(tab!=='therapists'&&c.f.some(f=>f[2]==='th')&&!TH.length)return alert('先に「キャスト一覧」でキャストを登録してください');
+ mn.innerHTML=`<form id="ef"><h2>${c.l}を${r.id?'編集':'追加'}</h2>${c.f.map(f=>inp(f,f[2]==='th'&&!r[f[0]]?TH[0]?.id:r[f[0]])).join('')}<button class="p">保存</button><button type="button" class="alt" id="cn">キャンセル</button></form>`;
+ $('#cn').onclick=list;
+ $('#ef').onchange=async e=>{
+  const f=e.target.files?.[0];
+  if(!f)return;
+  e.target.disabled=true;
+  try{
+   e.target.form.elements[e.target.dataset.k].value=await up(f);
+   e.target.insertAdjacentHTML('beforebegin','<p>アップロード済み(保存で反映)</p>');
+  }catch(x){alert(x.message)}
+  e.target.disabled=false;
+ };
+ $('#ef').onsubmit=async e=>{
+  e.preventDefault();
+  const o={};
+  for(const[k,,t]of c.f){
+   const el=e.target.elements[k];
+   let v=t==='bool'?el.checked:el.value;
+   if(t==='num')v=v===''?null:+v;
+   else if(t==='tags')v=v.split(/[,、]/).map(s=>s.trim()).filter(Boolean);
+   else if(t==='dt')v=v?new Date(v).toISOString():null;
+   else if(v==='')v=null;
+   o[k]=v;
+  }
+  const{error}=await(r.id?sb.from(tab).update(o).eq('id',r.id):sb.from(tab).insert(o));
+  if(error)return alert(error.message);
+  if(tab==='therapists'){
+   const{data}=await sb.from('therapists').select('id,name').order('sort');
+   TH=data||[];
+  }
+  list();
+ };
+}
+
+sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT')login()});
+boot();
+</script>
+</body>
+</html>
