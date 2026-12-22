@@ -7,6 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://zrheibaczldgsiniimgq.supabase.co; base-uri 'none'; form-action 'none'">
 <title>MOONone｜出勤シフト提出</title>
 <link rel="stylesheet" href="customer-booking.css">
+<link rel="stylesheet" href="cast-shift.css">
 <script type="module" src="cast-shift.mjs"></script>
 </head>
 <body><main>
@@ -15,8 +16,19 @@
 <section id="panel" hidden>
 <h2 id="cast-name"></h2>
 <p>提出したシフトはすぐ公開されます。終了時刻が開始より前の場合は翌日になります。</p>
-<form id="shift-form">
-<h3 id="form-title">新規シフトを提出</h3>
+<form id="batch-form">
+<h3>出勤日を選択</h3>
+<div class="month-nav"><button id="prev-month" class="secondary" type="button" aria-label="前の月">‹</button><strong id="month-label"></strong><button id="next-month" class="secondary" type="button" aria-label="次の月">›</button></div>
+<div class="weekdays" aria-hidden="true"><span>日</span><span>月</span><span>火</span><span>水</span><span>木</span><span>金</span><span>土</span></div>
+<div id="calendar"></div>
+<p class="calendar-hint">登録済みの日も表示されます。日付をタップして選択・解除できます。</p>
+<div class="selection-header"><strong id="selection-count">0日選択中</strong><button id="clear-days" type="button" class="secondary">選択解除</button></div>
+<div id="batch-times" hidden><h3>勤務時間</h3><div class="time-pair"><label>開始<select id="all-start"></select></label><label>終了<select id="all-end"></select></label></div><button id="apply-times" type="button" class="secondary">全選択日に時間を適用</button><p>日ごとに時間を変更できます。</p></div>
+<div id="selected-days"></div>
+<button id="batch-save" type="submit" disabled>選択したシフトをまとめて提出</button>
+</form>
+<form id="shift-form" hidden>
+<h3 id="form-title">シフトを編集</h3>
 <label for="date">開始日</label><input id="date" type="date" required>
 <label for="start">開始時刻</label><select id="start" required></select>
 <label for="end">終了時刻</label><select id="end" required></select>
