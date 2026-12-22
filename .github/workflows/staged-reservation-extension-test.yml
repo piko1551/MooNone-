@@ -1,0 +1,38 @@
+name: MOONone Staged Reservation Extension Test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update -qq && sudo apt-get install -y postgresql-client
+      - name: Verify extension timing and security
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -d postgres -X -v ON_ERROR_STOP=1 -f .github/staging/reservation-extension/test-db.sql
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: Verify mobile extension UI
+        run: python .github/staging/reservation-extension/test-ui.py
