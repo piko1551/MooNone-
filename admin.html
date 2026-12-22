@@ -234,7 +234,7 @@ const A=['active','公開する','bool'];
 
 const T={
  news:{l:'最新情報',o:['posted_on',0],s:r=>r.posted_on+'　'+r.title,f:[['posted_on','日付','date'],['title','タイトル','text'],['body','本文','area'],A]},
- coupons:{l:'割引・クーポン',o:['sort',1],s:r=>r.title+'　'+(r.discount||''),f:[['title','タイトル','text'],['discount','割引内容(例 1,000円OFF)','text'],['discount_amount','割引金額（円）','num'],['body','詳細','area'],['code','クーポンコード','text'],['start_on','掲載開始日(空=すぐ)','date'],['end_on','掲載終了日(空=無期限)','date'],['use_start_on','使用開始日(空=制限なし)','date'],['use_end_on','使用終了日(空=無期限)','date'],['sort','表示順(小さい順)','num'],A]},
+ coupons:{l:'割引・クーポン',o:['sort',1],s:r=>r.title+'　'+(r.discount||'')+' ／ '+(r.eligibility==='repeat'?'2回目以降':'全員'),f:[['title','タイトル','text'],['discount','割引内容(例 1,000円OFF)','text'],['discount_amount','割引金額（円）','num'],['eligibility','適用対象','coupon-eligibility'],['body','詳細','area'],['code','クーポンコード','text'],['start_on','掲載開始日(空=すぐ)','date'],['end_on','掲載終了日(空=無期限)','date'],['use_start_on','使用開始日(空=制限なし)','date'],['use_end_on','使用終了日(空=無期限)','date'],['sort','表示順(小さい順)','num'],A]},
  schedule:{l:'出勤情報',o:['work_date',0],s:r=>r.work_date+'　'+nm(r.therapist_id)+'　'+r.start_time+'-'+r.end_time,f:[['work_date','日付','date'],['therapist_id','キャスト','th'],['start_time','開始時間','time'],['end_time','終了時間','time']]},
  therapists:{l:'キャスト一覧',o:['sort',1],s:r=>r.name+(r.active?'':'(非公開)'),f:[['name','名前','text'],['photo','写真','img'],['age','年齢','num'],['height','身長(cm)','num'],['bust','バスト','num'],['cup','カップ','text'],['waist','ウエスト','num'],['hip','ヒップ','num'],['categories','カテゴリー(カンマ区切り)','tags'],['x_url','XのURL','text'],['catch','キャッチコピー','text'],['hobby','趣味','text'],['specialty','得意な施術','text'],['food','好きな食べ物','text'],['prev_job','前のお仕事','text'],['kyun','男性にキュンとする瞬間','text'],['holiday','休みの日は何をしている?','text'],['message','本人からのメッセージ','area'],['manager_comment','店長のコメント','area'],['sample','サンプル表示','bool'],['sort','表示順(小さい順)','num'],A]},
  diary:{l:'写メ日記',o:['posted_at',0],s:r=>lt(r.posted_at).replace('T',' ')+'　'+nm(r.therapist_id)+'　'+r.title,f:[['therapist_id','キャスト','th'],['posted_at','投稿日時','dt'],['title','タイトル','text'],['body','本文','area'],['photo','写真','img'],A]},
@@ -255,6 +255,7 @@ function reservationPriceLines(r){
   '指名：'+(r.nomination_type==='本指名'?'一律':r.nomination_type||'未記録')+' ／ 指名料：'+label(r.nomination_fee),
   'オイル：'+(r.oil_type||'未記録')+' ／ オイル料金：'+label(r.oil_fee),
   '予約時の合計：'+label(r.total_amount),
+  ...(r.requested_coupon_state==='pending'?['仮クーポン：'+r.requested_coupon_title+' −'+yen(r.requested_coupon_amount)+'（SMS確認後に判定）']:r.requested_coupon_state==='rejected'?['リピート割引：対象条件を満たさないため適用なし']:r.requested_coupon_state==='approved'?['リピート割引：適用条件確認済み']:[]),
   ...(r.discount_amount?['割引：'+(r.discount_reason||'')+' −'+yen(r.discount_amount),'割引後：'+yen(Number(r.total_amount)-Number(r.discount_amount))]:[])
  ];
 }
@@ -470,7 +471,7 @@ function reservationForm(r){
  <label>開始時間<select name="start_time" required><option value="">出勤情報を読み込み中…</option></select></label>
  <label>お客様名（ニックネーム可）<input name="customer_name" required value="${esc(r.customer_name||'')}"></label>
  <label>SMS送信先電話番号（受信したSMSの番号）<input name="customer_phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="例：09012345678" value="${esc(r.customer_phone||'')}"></label>
- <p class="sms-help">予約確定後、この番号を宛先にしてSMS画面を開きます。</p>
+ <p class="sms-help">予約確定後、この番号を宛先にしてSMS画面を開きます。${r.requested_coupon_id?' リピート割引はこのSMS送信元番号の過去来店履歴で判定します。':''}</p>
  <label>支払い方法<input value="現金" disabled></label>
  <section class="row" style="display:block"><p id="rend">料金を計算します。</p><h2 id="rtotal"></h2></section>
  <p id="rmsg" class="m"></p><button class="p" id="rsave" disabled>予約を保存</button><button type="button" class="alt" id="rcancel">キャンセル</button></form>`;
@@ -484,6 +485,7 @@ function reservationForm(r){
   const fee=savedPrice?r.nomination_fee:nominationFee,total=savedPrice?r.total_amount:course+fee+oilFee;
   $('#rend').innerHTML='コース料金：'+yen(course)+'<br>指名料：'+yen(fee)+'<br>オイル料金：'+yen(oilFee);
   const discount=Number(r.discount_amount||0);
+  if(r.requested_coupon_state==='pending')$('#rend').innerHTML+='<br>仮クーポン：'+esc(r.requested_coupon_title)+' −'+yen(r.requested_coupon_amount)+'（保存時に適用条件を判定）';
   if(discount){
    $('#rend').innerHTML+='<br>割引前合計：'+yen(total)+'<br>割引：'+esc(r.discount_reason||'')+' −'+yen(discount);
   }
@@ -605,10 +607,14 @@ async function reservationFinalPriceForm(r){
  const amount=()=>Number(r.total_amount)+Number(f.extension_fee.value)+Number(f.additional_fee.value)-Number(f.discount_amount.value);
  const showTotal=()=>{$('#final-amount').textContent='最終金額：'+yen(amount())};
  f.oninput=showTotal;
- const {data:coupons,error:couponError}=await sb.from('coupons').select('id,title,discount_amount,use_start_on,use_end_on').eq('active',true);
+ const {data:coupons,error:couponError}=await sb.from('coupons').select('id,title,discount_amount,use_start_on,use_end_on,eligibility').eq('active',true);
  if(!f.isConnected)return;
  if(couponError)msg.textContent='クーポン取得失敗：手入力できます。';
- const eligible=(coupons||[]).filter(c=>(!c.use_start_on||c.use_start_on<=r.work_date)&&(!c.use_end_on||c.use_end_on>=r.work_date));
+ const {data:history,error:historyError}=await fetchCustomerReservationRows();
+ if(!f.isConnected)return;
+ const prior=historyError?0:repeatInfo(r,customerVisits(history,Date.now())).count;
+ if(historyError)msg.textContent='来店履歴を取得できません。新しいリピート割引は選択できません。';
+ const eligible=(coupons||[]).filter(c=>(!c.use_start_on||c.use_start_on<=r.work_date)&&(!c.use_end_on||c.use_end_on>=r.work_date)&&(c.eligibility!=='repeat'||prior>=1));
  eligible.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.title;f.coupon.appendChild(o)});
  f.coupon.onchange=()=>{const c=eligible.find(c=>c.id===f.coupon.value);f.discount_amount.value=c?.discount_amount??0;f.discount_reason.value=c?.title||'';showTotal()};
  $('#final-price-cancel').onclick=reservationList;
@@ -1198,7 +1204,8 @@ async function list(){
 
 const inp=([k,l,t],v)=>{
  let h;
- if(t==='area')h=`<textarea name="${k}" rows="4">${esc(v)}</textarea>`;
+ if(t==='coupon-eligibility')h=`<select name="${k}" required><option value="all" ${v!=='repeat'?'selected':''}>全員</option><option value="repeat" ${v==='repeat'?'selected':''}>2回目以降（SMS確認後に確定）</option></select>`;
+ else if(t==='area')h=`<textarea name="${k}" rows="4">${esc(v)}</textarea>`;
  else if(t==='bool')h=`<input type="checkbox" name="${k}" ${v?'checked':''}>`;
  else if(t==='th')h=`<select name="${k}">${TH.map(x=>`<option value="${esc(x.id)}" ${x.id===v?'selected':''}>${esc(x.name)}</option>`).join('')}</select>`;
  else if(t==='img')h=`<input type="hidden" name="${k}" value="${esc(v)}">${v?`<img class="pv" src="${esc(v)}">`:''}<input type="file" accept="image/*" data-k="${k}">`;

@@ -276,6 +276,7 @@
         '</select></label>' +
 
         '<label>クーポン<select id="mr-coupon"><option value="">利用しない</option></select></label>' +
+        '<p>リピート割引は2回目以降のお客様が対象です。予約時は仮適用、SMS送信元の確認後に確定します。</p>' +
         '<label>ご希望の開始時間<select id="mr-time"></select></label>' +
 
         '<p class="mr-price" id="mr-price"></p>' +
@@ -303,8 +304,8 @@
 
       var couponSel=body.querySelector('#mr-coupon'), coupons=[];
       function selectedCoupon(){return coupons.find(function(c){return c.id===couponSel.value;});}
-      function refreshCoupons(){var prev=couponSel.value;couponSel.innerHTML='<option value="">利用しない</option>';coupons.filter(function(c){return (!c.start_on||c.start_on<=dSel.value)&&(!c.end_on||c.end_on>=dSel.value)&&c.discount_amount<=quoteOf().p_total_amount;}).forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.title+' −'+yen(c.discount_amount);couponSel.appendChild(o);});if(Array.from(couponSel.options).some(function(o){return o.value===prev;}))couponSel.value=prev;}
-      get('rpc/booking_coupons').then(function(rows){coupons=rows;refreshCoupons();draw();}).catch(function(){couponSel.options[0].textContent='利用しない（取得失敗）';});
+      function refreshCoupons(){var prev=couponSel.value;couponSel.innerHTML='<option value="">利用しない</option>';coupons.filter(function(c){return (!c.start_on||c.start_on<=dSel.value)&&(!c.end_on||c.end_on>=dSel.value)&&c.discount_amount<=quoteOf().p_total_amount;}).forEach(function(c){var o=document.createElement('option');o.value=c.id;o.textContent=c.title+' −'+yen(c.discount_amount)+(c.eligibility==='repeat'?'（2回目以降・仮適用）':'');couponSel.appendChild(o);});if(Array.from(couponSel.options).some(function(o){return o.value===prev;}))couponSel.value=prev;}
+      get('rpc/booking_coupons_v2').then(function(rows){coupons=rows;refreshCoupons();draw();}).catch(function(){couponSel.options[0].textContent='利用しない（取得失敗）';});
       var busy = [];
       var busyReady = false;
       var busyRequest = 0;
@@ -387,7 +388,7 @@
 
       function draw() {
         refreshCoupons();
-        price.textContent = '料金：' + yen(quoteOf().p_total_amount-(selectedCoupon()?.discount_amount||0));
+        price.textContent = (selectedCoupon()?.eligibility==='repeat'?'割引適用時の予定料金：':'料金：') + yen(quoteOf().p_total_amount-(selectedCoupon()?.discount_amount||0));
 
         var list = slots();
 
@@ -449,7 +450,7 @@
       dSel.onchange = loadBusy;
       cSel.onchange = draw;
       oSel.onchange = draw;
-      couponSel.onchange=function(){price.textContent='料金：'+yen(quoteOf().p_total_amount-(selectedCoupon()?.discount_amount||0));};
+      couponSel.onchange=function(){price.textContent=(selectedCoupon()?.eligibility==='repeat'?'割引適用時の予定料金：':'料金：')+yen(quoteOf().p_total_amount-(selectedCoupon()?.discount_amount||0));};
 
       loadBusy();
 
@@ -529,7 +530,7 @@
             'オイル：' + saved.oil_type + '\n' +
             'オイル料金：' + yen(saved.oil_fee) + '\n' +
             (saved.discount_amount?'割引：'+saved.discount_reason+' −'+yen(saved.discount_amount)+'\n':'') +
-            '合計料金：' + yen(saved.total_amount-Number(saved.discount_amount||0)) + '\n\n' +
+            (saved.requested_coupon_state==='pending'?'仮クーポン：'+saved.requested_coupon_title+' −'+yen(saved.requested_coupon_amount)+'（2回目以降／SMS送信元で確認後に確定）\n割引適用時の予定料金：'+yen(saved.total_amount-Number(saved.requested_coupon_amount))+'\n通常料金：'+yen(saved.total_amount):'合計料金：'+yen(saved.total_amount-Number(saved.discount_amount||0))) + '\n\n' +
             'お名前をご記入のうえ、送信してください。';
 
           var href =
