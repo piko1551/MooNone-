@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>MOONone 管理者SMSテスト</title><style>
+*{box-sizing:border-box}body{font:16px -apple-system,BlinkMacSystemFont,sans-serif;color:#24221f;background:#faf8f4;max-width:560px;padding:20px;margin:0 auto;--gold:#a9863f;--line:#ded6c7}h1,h2{font-size:22px}p{line-height:1.55}label{display:block;margin:12px 0}select,button,a.btn{font:inherit;padding:12px;width:100%;border:1px solid var(--line);border-radius:5px}button,a.btn{background:#26231e;color:white;cursor:pointer;text-align:center}button:disabled{opacity:.45}a{color:#80602b}main{background:#fff;padding:18px;border-radius:12px;margin-top:18px}#notice{color:#65583d}.sub{font-size:18px}
+</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.0/dist/umd/supabase.min.js"></script></head><body>
+<h1>管理者専用・SMS予約テスト</h1><p>登録済みの店舗電話番号だけで、本番の予約とSMS送受信を確認します。テスト用のキャストと出勤枠を選んでください。認証完了で実際の予約が登録され、SMS料金が発生します。</p><p id="notice" role="status">管理者ログインを確認しています…</p><p><a href="admin.html">管理画面へ</a></p><section id="choose" hidden><label>テストキャスト<select id="cast"></select></label><button id="open" type="button">予約画面を開く</button></section><main id="prof" hidden></main>
+<script>
+(async()=>{
+ const notice=document.querySelector('#notice'),choose=document.querySelector('#choose'),select=document.querySelector('#cast');
+ window.MOON_CONFIG={url:'https://zrheibaczldgsiniimgq.supabase.co',anon:'sb_publishable_igzTN5OBfVqmLikU_FMV1g_cdKLOO-P'};
+ const cfg=window.MOON_CONFIG;
+ try{
+  const sb=supabase.createClient(cfg.url,cfg.anon);
+  window.MOON_OTP_AUTH=async()=>{const {data,error}=await sb.auth.getSession();return !error&&data.session?.access_token?'Bearer '+data.session.access_token:null;};
+  if(!await window.MOON_OTP_AUTH()){notice.textContent='先に同じブラウザで管理画面へログインしてください。';return;}
+  const admin=await sb.rpc('is_admin');if(admin.error||admin.data!==true){notice.textContent='管理者のみ利用可能です。';return;}
+  const {data,error}=await sb.from('therapists').select('id,name').eq('active',true).order('sort');
+  if(error||!Array.isArray(data)){notice.textContent='キャストを取得できませんでした。';return;}
+  for(const cast of data){const op=document.createElement('option');op.value=String(cast.id);op.textContent=String(cast.name);select.append(op);}
+  if(!data.length){notice.textContent='先にテストキャストを登録してください。';return;}
+  notice.textContent='管理者ログイン確認済み。テスト用の出勤枠を選んでください。';choose.hidden=false;
+  document.querySelector('#open').onclick=()=>{
+   if(!select.value)return;
+   const prof=document.querySelector('#prof'),pf=document.createElement('div'),h=document.createElement('h1'),anchor=document.createElement('h2');
+   pf.className='pf';h.className='page';h.textContent=select.selectedOptions[0].textContent;anchor.className='sub';anchor.textContent='テスト用予約';pf.append(h,anchor);prof.append(pf);prof.hidden=false;choose.hidden=true;
+   window.__PID=select.value;const script=document.createElement('script');script.src='reserve-owner-test.js?v=1';script.onerror=()=>{notice.textContent='予約画面を読み込めません。再読み込みしてください。';};document.head.append(script);
+  };
+ }catch{notice.textContent='管理者情報を確認できませんでした。管理画面からログインし直してください。';}
+})();
+</script></body></html>
