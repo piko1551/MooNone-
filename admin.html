@@ -1181,6 +1181,34 @@ function shell(){
  list();
 }
 
+
+function castShiftLinkPanel(container){
+ container.innerHTML='<h3>キャスト専用シフト提出URL</h3><p class="m">発行・再発行したURLをキャストへLINEで送ってください。有効期限180日。再発行すると旧URLは無効になります。</p><label>キャスト<select data-cast-shift-select>'+TH.map(t=>'<option value="'+esc(t.id)+'">'+esc(t.name)+'</option>').join('')+'</select></label><button type="button" class="p" data-cast-shift-issue>URLを発行・再発行</button><button type="button" class="alt" data-cast-shift-revoke>URLを無効化</button><p role="status"></p><div data-cast-shift-result></div>';
+ const sel=container.querySelector('[data-cast-shift-select]'),status=container.querySelector('[role=status]'),result=container.querySelector('[data-cast-shift-result]');
+ const issue=container.querySelector('[data-cast-shift-issue]'),revoke=container.querySelector('[data-cast-shift-revoke]');
+ const busy=v=>{sel.disabled=v;issue.disabled=v||!sel.value;revoke.disabled=v||!sel.value;};
+ sel.onchange=()=>{result.replaceChildren();status.textContent='';busy(false);};busy(false);
+ issue.onclick=async()=>{
+  if(!confirm('新しい専用URLを発行します。以前のURLは無効になります。よろしいですか？'))return;
+  busy(true);result.replaceChildren();status.textContent='発行中…';
+  try{
+   const {data,error}=await sb.rpc('admin_issue_cast_shift_link',{p_therapist_id:sel.value});
+   if(error||!(/^[0-9a-f]{64}$/.test(data)))throw Error('URL発行失敗');
+   if(!container.isConnected)return;
+   const url=new URL('./cast-shift.html',location.href);url.hash='token='+data;
+   const input=document.createElement('input');input.readOnly=true;input.value=url.href;input.setAttribute('aria-label','キャスト専用URL');
+   const copy=document.createElement('button');copy.type='button';copy.textContent='URLをコピー';copy.onclick=async()=>{try{await navigator.clipboard.writeText(input.value);status.textContent='コピーしました。LINEでキャストへ送ってください。';}catch{input.focus();input.select();status.textContent='URLを選択しました。手動でコピーしてください。';}};
+   result.append(input,copy);status.textContent='発行完了。LINEで本人にのみ送ってください。';
+  }catch{status.textContent='URLを発行できません。再読み込みして確認してください。';}finally{if(container.isConnected)busy(false);}
+ };
+ revoke.onclick=async()=>{
+  if(!confirm('このキャストの専用URLを無効化しますか？'))return;
+  busy(true);result.replaceChildren();status.textContent='無効化中…';
+  try{const {data,error}=await sb.rpc('admin_revoke_cast_shift_link',{p_therapist_id:sel.value});if(error||data!==true)throw Error();status.textContent='無効化しました。';}
+  catch{status.textContent='無効化を確認できません。';}finally{if(container.isConnected)busy(false);}
+ };
+}
+
 async function list(){
  const c=T[tab],mn=$('#mn');
  mn.innerHTML='読み込み中…';
@@ -1190,6 +1218,9 @@ async function list(){
  const{data,error}=await sb.from(tab).select('*').order(c.o[0],{ascending:!!c.o[1]});
  if(error)return mn.innerHTML=`<p class="m">${esc(error.message)}</p>`;
  mn.innerHTML=`<button class="p" id="nw">＋ 新規追加</button>`+(data.map(r=>`<div class="row"><span>${esc(c.s(r))}</span><span><button data-e="${esc(r.id)}">編集</button> <button data-d="${esc(r.id)}">削除</button></span></div>`).join('')||'<p>まだありません。</p>');
+ if(tab==='schedule'){
+  const panel=document.createElement('section');panel.className='row';panel.style.display='block';mn.prepend(panel);castShiftLinkPanel(panel);
+ }
  $('#nw').onclick=()=>form({active:true,posted_on:ymd(new Date()),posted_at:new Date().toISOString(),sort:0});
  mn.onclick=async e=>{
   const b=e.target,id=b.dataset.e||b.dataset.d;
