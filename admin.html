@@ -318,10 +318,68 @@ async function preparePrivateSms(r,container,button){
  }catch{result.textContent='専用URLの発行を確認できません。予約は保存済みです。再発行前に状況をご確認ください。';}
  finally{if(button.isConnected)button.disabled=false;}
 }
+/* 顧客履歴は管理者の予約一覧から算出。別テーブルへの保存はしない。 */
+function customerPhoneKey(value){
+ const raw=String(value||'').normalize('NFKC').trim();
+ if(!/^\+?[0-9()\s\-]+$/.test(raw))return '';
+ let digits=raw.replace(/[^0-9]/g,'');
+ if(raw.startsWith('+')){
+  if(!digits.startsWith('81'))return '';
+  digits='0'+digits.slice(2).replace(/^0/,'');
+ }
+ return /^0[1-9][0-9]{8,9}$/.test(digits)?digits:'';
+}
+function customerServiceAt(r,field){
+ const time=String(r[field+'_time']||'');
+ if(!/^\d{2}:\d{2}(:\d{2})?$/.test(time))return NaN;
+ return Date.parse(r.work_date+'T'+time+'+09:00')+Number(r[field+'_day_offset']||0)*86400000;
+}
+function customerVisits(rows,now){
+ const map=new Map();
+ for(const r of rows){
+  const key=customerPhoneKey(r.customer_phone),end=customerServiceAt(r,'end'),final=Date.parse(r.price_finalized_at||'');
+  if(!key||r.status!=='confirmed'||!Number.isFinite(end)||end>now||!Number.isFinite(final)||final>now)continue;
+  if(!map.has(key))map.set(key,[]);
+  map.get(key).push(r);
+ }
+ for(const visits of map.values())visits.sort((a,b)=>customerServiceAt(b,'end')-customerServiceAt(a,'end'));
+ return map;
+}
+function repeatInfo(r,visits){
+ const key=customerPhoneKey(r.customer_phone),start=customerServiceAt(r,'start');
+ if(!key||!Number.isFinite(start))return {kind:'unknown',label:'判定不可',count:0};
+ const count=(visits.get(key)||[]).filter(v=>v.id!==r.id&&customerServiceAt(v,'end')<=start).length;
+ return {kind:count?'repeat':'new',label:count?'リピート（過去'+count+'回来店）':'初回来店（記録上）',count};
+}
+async function fetchCustomerReservationRows(){
+ const rows=[];let cursor;
+ for(;;){
+  const query=sb.from('reservations').select('*').order('id').limit(500);
+  const {data,error}=await (cursor?query.gt('id',cursor):query);
+  if(error)return {data:null,error};
+  rows.push(...(data||[]));
+  if(!data||data.length<500)break;
+  cursor=data.at(-1).id;
+ }
+ rows.sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date))||Number(a.start_day_offset||0)-Number(b.start_day_offset||0)||String(a.start_time).localeCompare(String(b.start_time)));
+ return {data:rows,error:null};
+}
+function customerHistoryHtml(visits,search){
+ const q=String(search||'').normalize('NFKC').trim().toLowerCase();
+ const num=q.replace(/[^0-9]/g,'');
+ const entries=[...visits.entries()].filter(([phone,rows])=>!q||(num&&/^[+\d()\s-]+$/.test(q)&&(phone.includes(num)||phone===customerPhoneKey(q)))||rows.some(r=>String(r.customer_name||'').normalize('NFKC').toLowerCase().includes(q)));
+ entries.sort((a,b)=>customerServiceAt(b[1][0],'end')-customerServiceAt(a[1][0],'end'));
+ return entries.map(([phone,rows])=>{
+  const last=rows[0],amounts=rows.map(r=>r.final_amount==null||r.final_amount===''?NaN:Number(r.final_amount));
+  const total=amounts.every(Number.isFinite)?yen(amounts.reduce((a,b)=>a+b,0)):'金額未記録あり';
+  return '<details class="reward-card"><summary><b>'+esc(last.customer_name||'名前未登録')+'</b> ／ '+rows.length+'回来店</summary><p>'+esc(phone)+'</p><p>累計利用金額：'+esc(total)+'</p><p>前回来店：'+esc(last.work_date)+' ／ '+esc(nm(last.therapist_id))+' ／ '+esc(last.course_minutes)+'分</p>'+rows.map(r=>'<p>'+esc(r.work_date)+' '+esc(reservationTimeLabel(r))+' ／ '+esc(nm(r.therapist_id))+' ／ '+esc(r.course_minutes)+'分 ／ '+esc(r.final_amount==null?'金額未記録':yen(r.final_amount))+'</p>').join('')+'</details>';
+ }).join('')||'<p>該当する来店記録はありません。</p>';
+}
+
 async function reservationList(){
  const mn=$('#mn');
  mn.innerHTML='<h2>予約管理</h2><p>読み込み中…</p>';
- const {data,error}=await sb.from('reservations').select('*').order('work_date',{ascending:true}).order('start_time',{ascending:true});
+ const {data,error}=await fetchCustomerReservationRows();
  if(error){
   mn.innerHTML='<h2>予約管理</h2><p class="m">予約一覧を取得できません：'+esc(error.message)+'</p><button class="p" id="rnew">＋ 予約登録</button>';
   $('#rnew').onclick=()=>reservationForm({});
@@ -329,10 +387,12 @@ async function reservationList(){
  }
  let rows=data||[];
  mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button><button class="alt" id="reservation-refresh">予約一覧を更新</button><section id="candidate-cancellations"></section>
+ <details class="reward-history" id="customer-history"><summary>顧客管理・来店履歴</summary><p>金額確定済みの過去予約から、電話番号単位で集計します。削除済み・電話番号変更前の履歴は含められません。</p><label>名前・電話番号で検索<input id="customer-search" type="search" placeholder="名前または電話番号"></label><div id="customer-history-rows"></div></details>
  <section class="row" style="display:block;margin-top:14px">
  <label>開始日<input id="rf-from" type="date"></label>
  <label>終了日<input id="rf-to" type="date"></label>
  <label>キャスト<select id="rf-therapist"><option value="">すべて</option>${TH.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
+ <label>来店区分<select id="rf-repeat"><option value="">すべて</option><option value="repeat">リピート</option><option value="new">初回（記録上）</option><option value="unknown">判定不可</option></select></label>
  <button type="button" class="alt" id="rf-clear">絞り込み解除</button><p id="rf-count"></p></section>
  <div id="reservation-rows"></div>`;
  $('#rnew').onclick=()=>reservationForm({});
@@ -344,12 +404,15 @@ async function reservationList(){
   if(!table.isConnected)return;
   const now=Date.now();
   const from=$('#rf-from').value,to=$('#rf-to').value,tid=$('#rf-therapist').value;
-  const filtered=rows.filter(r=>(!from||r.work_date>=from)&&(!to||r.work_date<=to)&&(!tid||r.therapist_id===tid));
+  const visits=customerVisits(rows,now),kind=$('#rf-repeat').value;
+  $('#customer-history-rows').innerHTML=customerHistoryHtml(visits,$('#customer-search').value);
+  const filtered=rows.filter(r=>(!from||r.work_date>=from)&&(!to||r.work_date<=to)&&(!tid||r.therapist_id===tid)&&(!kind||repeatInfo(r,visits).kind===kind));
   $('#rf-count').textContent=`${filtered.length}件 / 全${rows.length}件`;
   table.innerHTML=filtered.map(r=>{
+   const repeat=repeatInfo(r,visits);
    const status=reservationStatus(r,now),sms=r.status==='confirmed'?makeSmsUrl(r):'';
    const final=r.price_finalized_at?`<br>延長：${esc(r.extension_minutes)}分 ／ ${yen(r.extension_fee)}<br>追加料金：${yen(r.additional_fee)}<br>割引：${yen(r.discount_amount||0)} ${esc(r.discount_reason||'')}<br><b>最終金額：${yen(r.final_amount)}</b>`:'';
-   return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br>${reservationPriceLines(r).map(esc).join('<br>')}${final}<br><i>${esc(status)}</i></span><span>
+   return `<div class="row"><span><b>${esc(r.work_date)}　${esc(nm(r.therapist_id))}</b><br>${esc(reservationTimeLabel(r))}<br>${esc(r.customer_name||'名前未登録')} ／ ${esc(String(r.course_minutes||'-'))}分<br>${esc(r.customer_phone||'電話番号未登録')}<br><b style="color:${repeat.kind==='repeat'?'#047857':'inherit'}">${esc(repeat.label)}</b><br>${reservationPriceLines(r).map(esc).join('<br>')}${final}<br><i>${esc(status)}</i></span><span>
     ${!r.price_finalized_at?`<button data-re="${esc(r.id)}">編集</button>`:''}
     ${status==='金額確認待ち'&&r.total_amount!=null?`<button data-rf="${esc(r.id)}">金額を確認</button>`:''}
     ${sms&&status==='確定'?`<button data-private-sms="${esc(r.id)}">専用URL付きSMSを作成</button>`:''}
@@ -362,8 +425,9 @@ async function reservationList(){
   },Infinity);
   if(Number.isFinite(next))statusTimer=setTimeout(render,Math.min(next-now,2147483647));
  };
- ['rf-from','rf-to','rf-therapist'].forEach(id=>$('#'+id).addEventListener('change',render));
- $('#rf-clear').onclick=()=>{$('#rf-from').value='';$('#rf-to').value='';$('#rf-therapist').value='';render()};
+ $('#customer-search').addEventListener('input',()=>{$('#customer-history-rows').innerHTML=customerHistoryHtml(customerVisits(rows,Date.now()),$('#customer-search').value)});
+ ['rf-from','rf-to','rf-therapist','rf-repeat'].forEach(id=>$('#'+id).addEventListener('change',render));
+ $('#rf-clear').onclick=()=>{$('#rf-from').value='';$('#rf-to').value='';$('#rf-therapist').value='';$('#rf-repeat').value='';render()};
  $('#reservation-rows').onclick=async e=>{
   const b=e.target,id=b.dataset.privateSms||b.dataset.re||b.dataset.rf||b.dataset.rd;if(!id)return;
   const r=rows.find(x=>String(x.id)===id);
@@ -382,7 +446,7 @@ async function reservationList(){
   const [,mod]=await stageModules;
   if(!panel.isConnected)return;
   const mounted=mod.mountCancellationPanel(panel,mod.createAdminCancellationAdapter(sb,nm,async()=>{
-   const {data,error}=await sb.from('reservations').select('*').order('work_date',{ascending:true}).order('start_time',{ascending:true});
+   const {data,error}=await fetchCustomerReservationRows();
    if(error)throw Error('Reservation list unavailable');
    rows=data||[];if(table.isConnected)render();
   }));
