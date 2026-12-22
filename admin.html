@@ -611,6 +611,76 @@ function storeSalesByCast(rows){
   .sort((a,b)=>b.gross-a.gross||b.count-a.count||String(a.id).localeCompare(String(b.id)));
 }
 
+const STORE_EXPENSE_CATEGORIES={rent:'家賃',utilities:'光熱費',advertising:'広告費',supplies:'消耗品費',manager_salary:'店長給与',other:'その他'};
+const STORE_RESERVE_TARGET=100000;
+function storeProfitMetrics(sales,expenses){
+ const totals=storeSalesMetrics(sales);
+ const expense=expenses.filter(e=>!e.voided_at).reduce((n,e)=>n+Number(e.amount),0);
+ const profit=totals.store-expense;
+ return {...totals,expense,profit,afterReserve:profit-STORE_RESERVE_TARGET};
+}
+function nextExpenseMonth(month){
+ const [year,m]=month.split('-').map(Number);
+ return (m===12?year+1:year)+'-'+String(m===12?1:m+1).padStart(2,'0');
+}
+function loadStoreExpenses(panel,sales){
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',dateStyle:'short'}).format(new Date());
+ panel.innerHTML=`<label>集計月 <input type="month" data-expense-month value="${today.slice(0,7)}" required></label>
+  <div class="reward-summary" data-expense-summary aria-live="polite"></div>
+  <p class="sms-help">確定済み売上から登録済み経費を差し引いた税引前の概算です。内部留保は費用ではなく、月10万円の確保目標として別表示します。</p>
+  <form data-expense-form class="reward-card">
+   <b>経費を登録</b>
+   <label>支出日<input type="date" name="expense_date" value="${today}" required></label>
+   <label>区分<select name="category">${Object.entries(STORE_EXPENSE_CATEGORIES).map(([id,name])=>`<option value="${id}">${name}</option>`).join('')}</select></label>
+   <label>金額（円）<input name="amount" type="number" inputmode="numeric" min="1" max="100000000" step="1" required></label>
+   <label>メモ（任意）<input name="description" maxlength="200" type="text"></label>
+   <button type="submit" class="p">経費を登録</button>
+  </form>
+  <p data-expense-status role="status"></p><div data-expense-list></div>`;
+ const monthInput=panel.querySelector('[data-expense-month]'),form=panel.querySelector('form'),status=panel.querySelector('[data-expense-status]'),list=panel.querySelector('[data-expense-list]'),summary=panel.querySelector('[data-expense-summary]');
+ const submit=form.querySelector('button');
+ let revision=0,busy=false;
+ const refresh=async()=>{
+  const mark=++revision,month=monthInput.value;
+  summary.innerHTML='';list.innerHTML='';submit.disabled=true;
+  if(!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(month)){status.textContent='集計月を選択してください。';return;}
+  status.textContent='経費を読み込み中…';
+  const entries=[];let cursor;
+  try{
+   for(;;){
+    const q=sb.from('store_expenses').select('id,expense_date,category,description,amount,voided_at').gte('expense_date',month+'-01').lt('expense_date',nextExpenseMonth(month)+'-01').is('voided_at',null).order('id').limit(500);
+    const {data,error}=await (cursor?q.gt('id',cursor):q);
+    if(mark!==revision||!panel.isConnected)return;
+    if(error)throw error;
+    entries.push(...data);if(data.length<500)break;cursor=data.at(-1).id;
+   }
+   const m=storeProfitMetrics(sales.filter(s=>s.service_date.slice(0,7)===month),entries);
+   summary.innerHTML=[['確定売上',m.gross],['キャスト報酬',m.reward],['店舗取り分',m.store],['登録済み経費',m.expense],['概算利益（税引前）',m.profit],['内部留保目標',STORE_RESERVE_TARGET],['留保目標差引後',m.afterReserve]].map(([label,value])=>`<div><span>${label}</span><b>${yen(value)}</b></div>`).join('');
+   const sorted=entries.sort((a,b)=>b.expense_date.localeCompare(a.expense_date));
+   list.innerHTML=sorted.map(e=>`<section class="reward-card"><b>${esc(e.expense_date)}　${esc(STORE_EXPENSE_CATEGORIES[e.category]||'その他')}</b><p>${yen(e.amount)}</p><p>${esc(e.description)}</p><div class="reward-actions"><button type="button" data-expense-void="${esc(e.id)}">登録を取り消す</button></div></section>`).join('')||'<p>登録済み経費はありません。</p>';
+   status.textContent=entries.length+'件の経費を表示中';submit.disabled=busy;
+  }catch(e){if(mark===revision&&panel.isConnected){status.textContent='経費を取得できません。利益は表示していません。再読み込みしてください。';submit.disabled=true;}}
+ };
+ monthInput.addEventListener('change',()=>{if(monthInput.value)form.elements.expense_date.value=monthInput.value===today.slice(0,7)?today:monthInput.value+'-01';refresh();});
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(busy||submit.disabled)return;
+  const d=new FormData(form),expense_date=String(d.get('expense_date')),category=String(d.get('category')),amount=Number(d.get('amount')),description=String(d.get('description')).trim();
+  if(!expense_date.startsWith(monthInput.value+'-')||!Object.hasOwn(STORE_EXPENSE_CATEGORIES,category)||!Number.isInteger(amount)||amount<1||amount>100000000||description.length>200){status.textContent='選択した月の日付・金額・区分を確認してください。';return;}
+  busy=true;submit.disabled=true;monthInput.disabled=true;let message='経費を登録しました。';
+  try{const {error}=await sb.from('store_expenses').insert({expense_date,category,amount,description});if(error)throw error;form.elements.amount.value='';form.elements.description.value='';}
+  catch(e){message='登録結果を確認できません。重複防止のため一覧を再確認してください。';}
+  finally{busy=false;monthInput.disabled=false;await refresh();if(panel.isConnected)status.textContent=message+' '+status.textContent;}
+ });
+ list.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-expense-void]');if(!b||busy||!confirm('この経費の登録を取り消しますか？'))return;
+  busy=true;submit.disabled=true;monthInput.disabled=true;b.disabled=true;let message='経費の取り消しを処理しました。';
+  try{const {error}=await sb.from('store_expenses').update({voided_at:new Date().toISOString()}).eq('id',b.dataset.expenseVoid).is('voided_at',null);if(error)throw error;}
+  catch(e){message='取り消し結果を確認できません。再読み込みしてください。';}
+  finally{busy=false;monthInput.disabled=false;await refresh();if(panel.isConnected)status.textContent=message+' '+status.textContent;}
+ });
+ refresh();
+}
+
 async function loadStoreSales(section){
  const rows=[];
  const pageSize=500;
@@ -663,6 +733,7 @@ async function loadStoreSales(section){
    <summary>キャスト別売上分析</summary>
    <div data-store-analysis aria-live="polite"></div>
   </details>
+  <details class="reward-history"><summary>経費・利益管理</summary><div data-store-expenses></div></details>
   <details class="reward-history"><summary>日別集計</summary>${aggregate(10)}</details>
   <details class="reward-history"><summary>月別集計</summary>${aggregate(7)}</details>
   <details class="reward-history"><summary>店舗売上確定履歴を開く（${rows.length}件）</summary>${history}</details>`;
@@ -685,6 +756,8 @@ async function loadStoreSales(section){
  };
  buttons.forEach(b=>b.addEventListener('click',()=>renderPeriod(b.dataset.storePeriod)));
  renderPeriod('month');
+ const expenseDetails=section.querySelector('[data-store-expenses]').parentElement;
+ expenseDetails.addEventListener('toggle',()=>{if(expenseDetails.open&&!expenseDetails.dataset.loaded){expenseDetails.dataset.loaded='1';loadStoreExpenses(expenseDetails.querySelector('[data-store-expenses]'),rows);}});
 }
 
 async function rewardList(){
