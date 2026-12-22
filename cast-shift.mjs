@@ -5,11 +5,11 @@ export function parseToken(fragment){
 }
 export function makeShiftRpc(token,fetcher=fetch){
  return async (name,args={})=>{
-  if(!['cast_shift_summary','cast_shift_save','cast_shift_delete'].includes(name)||!token)throw Error('専用URLが無効です');
+  if(!['cast_shift_summary','cast_shift_save','cast_shift_delete','cast_portal_rewards','cast_portal_diary_list','cast_portal_diary_save','cast_portal_diary_hide'].includes(name)||!token)throw Error('専用URLが無効です');
   const response=await fetcher(API_ORIGIN+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({...args,p_token:token}),cache:'no-store',referrerPolicy:'no-referrer'});
   const data=await response.json();
   if(!response.ok){
-   const known=['シフト提出URLが無効です','出勤情報が見つかりません','予約があるか開始済みのシフトです。店長へLINEで連絡してください','未来の出勤日と15分単位の開始・終了時刻を指定してください','出勤時間が重複しています'];
+   const known=['シフト提出URLが無効です','出勤情報が見つかりません','予約があるか開始済みのシフトです。店長へLINEで連絡してください','未来の出勤日と15分単位の開始・終了時刻を指定してください','出勤時間が重複しています','タイトル100文字・本文2000文字以内で入力してください','写真は圧縮JPEG形式で150KB以内にしてください','写真を読み込めません','写真を選択してください','日記が見つかりません'];
    throw Error(known.includes(data?.message)?data.message:'処理を確認できません。再試行してください。');
   }
   return data;

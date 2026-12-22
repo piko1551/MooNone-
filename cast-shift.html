@@ -4,17 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://zrheibaczldgsiniimgq.supabase.co; base-uri 'none'; form-action 'none'">
-<title>MOONone｜出勤シフト提出</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://zrheibaczldgsiniimgq.supabase.co; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<title>MOONone｜キャスト専用マイページ</title>
 <link rel="stylesheet" href="customer-booking.css">
 <link rel="stylesheet" href="cast-shift.css">
 <script type="module" src="cast-shift.mjs"></script>
+<script type="module" src="cast-portal.mjs"></script>
 </head>
 <body><main>
-<header><h1>MOONone</h1><p>出勤シフト提出</p></header>
+<header><h1>MOONone</h1><p>キャスト専用マイページ</p></header>
 <p id="notice" role="status" aria-live="polite">専用URLを確認しています…</p>
 <section id="panel" hidden>
 <h2 id="cast-name"></h2>
+<p class="calendar-hint">この専用URLは報酬も確認できるため、他の人に共有しないでください。</p>
+<nav id="portal-tabs" aria-label="マイページ"><button type="button" data-page="shift-page" aria-pressed="true">シフト</button><button type="button" data-page="reward-page" aria-pressed="false">報酬</button><button type="button" data-page="diary-page" aria-pressed="false">写メ日記</button></nav>
+<div id="shift-page">
 <p>提出したシフトはすぐ公開されます。終了時刻が開始より前の場合は翌日になります。</p>
 <form id="batch-form">
 <h3>出勤日を選択</h3>
@@ -39,4 +43,25 @@
 <p>予約・仮押さえがあるシフトや開始済みのシフトは、変更や削除の前に店長へLINEでご連絡ください。</p>
 <div id="shifts"></div>
 <button id="reload" type="button" class="secondary">最新情報を読み込む</button>
-</section></main></body></html>
+</div>
+<div id="reward-page" hidden>
+<h3>報酬確認</h3><p id="reward-status" role="status"></p>
+<div id="reward-totals"></div><h3>報酬明細（直近100件）</h3><div id="reward-list"></div>
+<button id="reward-refresh" type="button" class="secondary">最新の報酬を確認</button>
+</div>
+<div id="diary-page" hidden>
+<h3 id="diary-heading">写メ日記の投稿</h3>
+<p>投稿すると公式サイトにすぐ公開されます。お客様の写真や個人情報は載せないでください。</p>
+<p id="diary-status" role="status" aria-live="polite"></p>
+<form id="diary-form">
+<label>写真（1枚）<input id="diary-photo" type="file" accept="image/*"></label>
+<img id="diary-preview" alt="投稿写真のプレビュー" hidden>
+<label>タイトル<input id="diary-title" maxlength="100" required></label>
+<label>本文<textarea id="diary-body" maxlength="2000" rows="5" required></textarea></label>
+<button id="diary-save" type="submit">投稿して公開</button>
+<button id="diary-cancel" type="button" class="secondary" hidden>編集をやめる</button>
+</form>
+<h3>公開中の日記</h3><div id="diary-list"></div>
+<button id="diary-more" type="button" class="secondary" hidden>さらに表示</button>
+<button id="diary-refresh" type="button" class="secondary">最新の日記を確認</button>
+</div></section></main></body></html>
