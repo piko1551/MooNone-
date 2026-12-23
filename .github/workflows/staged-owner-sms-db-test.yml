@@ -1,0 +1,48 @@
+name: MOONone Staged Owner SMS DB Test
+on:
+  push:
+    branches:
+      - stage/sms-owner-notification-20261223
+    paths:
+      - '.github/staging/sms-owner-notification/**'
+      - '.github/workflows/staged-owner-sms-db-test.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-owner-notification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable_test_only
+          POSTGRES_DB: moonone_isolated
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: .github/staging/sms-owner-notification
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test *.test.mjs
+      - name: Verify disposable database (no SMS, no production credentials)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: disposable_test_only
+          PGDATABASE: moonone_isolated
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f owner-notification-db-fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f owner-notification.sql
+          psql -X -v ON_ERROR_STOP=1 -f owner-notification-db-test.sql
