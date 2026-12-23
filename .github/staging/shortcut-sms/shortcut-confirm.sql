@@ -1,0 +1,98 @@
+-- Staging candidate only. Never run against production until iPhone sender/input test succeeds.
+BEGIN;
+CREATE TABLE public.shortcut_confirm_key(singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton), key_hash bytea NOT NULL);
+CREATE TABLE public.shortcut_confirm_hold(code_hash bytea PRIMARY KEY, reservation_id text UNIQUE NOT NULL, consumed_at timestamptz);
+ALTER TABLE public.shortcut_confirm_key ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.shortcut_confirm_hold ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.shortcut_confirm_key, public.shortcut_confirm_hold FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION public.admin_rotate_shortcut_confirm_key() RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE secret text;
+BEGIN
+ IF public.is_admin() IS NOT TRUE THEN RAISE EXCEPTION 'Administrator required' USING ERRCODE='42501'; END IF;
+ secret:=replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
+ INSERT INTO public.shortcut_confirm_key(singleton,key_hash) VALUES(true,sha256(convert_to(secret,'UTF8')))
+ ON CONFLICT(singleton) DO UPDATE SET key_hash=EXCLUDED.key_hash;
+ RETURN secret;
+END
+$fn$;
+CREATE FUNCTION public.admin_disable_shortcut_confirm() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+ IF public.is_admin() IS NOT TRUE THEN RAISE EXCEPTION 'Administrator required' USING ERRCODE='42501'; END IF;
+ DELETE FROM public.shortcut_confirm_key;
+END
+$fn$;
+
+CREATE FUNCTION public.create_shortcut_coupon_hold(
+p_therapist_id text,p_work_date date,p_start_time time,p_course_minutes integer,p_course_amount integer,p_nomination_type text,p_nomination_fee integer,p_oil_type text,p_oil_fee integer,p_total_amount integer,p_coupon_id text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE saved jsonb; code text;
+BEGIN
+ saved:=public.create_coupon_hold(p_therapist_id,p_work_date,p_start_time,p_course_minutes,p_course_amount,p_nomination_type,p_nomination_fee,p_oil_type,p_oil_fee,p_total_amount,p_coupon_id);
+ IF NOT EXISTS(SELECT 1 FROM public.shortcut_confirm_key WHERE singleton) THEN RETURN saved; END IF;
+ code:=replace(gen_random_uuid()::text,'-','');
+ INSERT INTO public.shortcut_confirm_hold(code_hash,reservation_id) VALUES(sha256(convert_to(code,'UTF8')),saved->>'id');
+ RETURN saved||jsonb_build_object('shortcut_code',code);
+END
+$fn$;
+
+CREATE FUNCTION public.shortcut_confirm_received_sms(device_key text,sender text,message text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE p_device_key ALIAS FOR $1; p_sender ALIAS FOR $2; p_body ALIAS FOR $3;
+ phone text; customer text; code text; names integer; codes integer; h public.shortcut_confirm_hold%ROWTYPE;
+ r public.reservations%ROWTYPE; cast_id text; begins timestamp; ends timestamp; body text;
+BEGIN
+ IF p_device_key IS NULL OR p_device_key !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'Unauthorized' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM public.shortcut_confirm_key WHERE singleton AND key_hash=sha256(convert_to(p_device_key,'UTF8')) FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Unauthorized' USING ERRCODE='42501'; END IF;
+ IF p_sender IS NULL OR length(p_sender)>32 OR p_sender !~ '^\+?[0-9 ()-]+$' OR p_body IS NULL OR length(p_body)>4000
+ THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ phone:=regexp_replace(p_sender,'[^0-9]','','g');
+ IF phone ~ '^81[789]0[0-9]{8}$' THEN phone:='0'||substring(phone,3); END IF;
+ IF phone !~ '^0[789]0[0-9]{8}$' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ body:=replace(p_body,E'\r\n',E'\n');
+ IF split_part(body,E'\n',1)<>'【MOONone 予約希望】' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ SELECT count(*),min(btrim(substring(line,length('お名前（ニックネーム可）：')+1))) INTO names,customer
+ FROM unnest(string_to_array(body,E'\n')) AS line WHERE starts_with(line,'お名前（ニックネーム可）：');
+ SELECT count(*),min(btrim(substring(line,length('予約確認コード：')+1))) INTO codes,code
+ FROM unnest(string_to_array(body,E'\n')) AS line WHERE starts_with(line,'予約確認コード：');
+ IF names<>1 OR codes<>1 OR customer IS NULL OR length(customer) NOT BETWEEN 1 AND 80 OR customer ~ '[[:cntrl:]]'
+ OR code IS NULL OR code !~ '^[0-9a-f]{32}$' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ SELECT * INTO h FROM public.shortcut_confirm_hold WHERE code_hash=sha256(convert_to(code,'UTF8'));
+ IF NOT FOUND THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ SELECT therapist_id::text INTO cast_id FROM public.reservations WHERE id::text=h.reservation_id;
+ IF cast_id IS NULL THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended(cast_id,0));
+ SELECT * INTO h FROM public.shortcut_confirm_hold WHERE code_hash=sha256(convert_to(code,'UTF8')) FOR UPDATE;
+ IF h.consumed_at IS NOT NULL THEN RETURN jsonb_build_object('status','already_processed'); END IF;
+ SELECT * INTO r FROM public.reservations WHERE id::text=h.reservation_id FOR UPDATE;
+ IF NOT FOUND OR r.therapist_id::text<>cast_id OR r.status<>'hold' OR r.hold_expires_at IS NULL OR r.hold_expires_at<=clock_timestamp()
+ OR r.price_finalized_at IS NOT NULL THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ begins:=r.work_date+coalesce(r.start_day_offset,0)+r.start_time::time;
+ ends:=r.work_date+coalesce(r.end_day_offset,0)+r.end_time::time;
+ IF begins<=clock_timestamp() AT TIME ZONE 'Asia/Tokyo' OR ends<=begins
+ OR NOT EXISTS(SELECT 1 FROM public.schedule s JOIN public.therapists t ON t.id=s.therapist_id
+ WHERE s.therapist_id=cast_id AND s.work_date=r.work_date AND t.active
+ AND s.work_date+s.start_time::time<=begins
+ AND s.work_date+s.end_time::time+CASE WHEN s.end_time::time<=s.start_time::time THEN interval '1 day' ELSE interval '0' END>=ends)
+ OR EXISTS(SELECT 1 FROM public.reservations x WHERE x.therapist_id::text=cast_id AND x.id<>r.id
+ AND x.work_date BETWEEN r.work_date-1 AND r.work_date+1
+ AND (x.status='confirmed' OR (x.status='hold' AND x.hold_expires_at>clock_timestamp()))
+ AND x.work_date+coalesce(x.start_day_offset,0)+x.start_time::time<ends+interval '15 minutes'
+ AND x.work_date+coalesce(x.end_day_offset,0)+x.end_time::time>begins-interval '15 minutes')
+ THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ -- Existing triggers keep server-side coupon/price rules authoritative. No amount or date is read from SMS.
+ UPDATE public.reservations SET status='confirmed',customer_name=customer,customer_phone=phone,hold_expires_at=NULL WHERE id=r.id AND status='hold';
+ IF NOT FOUND THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ UPDATE public.shortcut_confirm_hold SET consumed_at=clock_timestamp() WHERE reservation_id=h.reservation_id;
+ RETURN jsonb_build_object('status','confirmed');
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.admin_rotate_shortcut_confirm_key(),public.admin_disable_shortcut_confirm() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.admin_rotate_shortcut_confirm_key(),public.admin_disable_shortcut_confirm() TO authenticated;
+REVOKE ALL ON FUNCTION public.create_shortcut_coupon_hold(text,date,time,integer,integer,text,integer,text,integer,integer,text),public.shortcut_confirm_received_sms(text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.create_shortcut_coupon_hold(text,date,time,integer,integer,text,integer,text,integer,integer,text),public.shortcut_confirm_received_sms(text,text,text) TO anon,authenticated;
+NOTIFY pgrst,'reload schema';
+COMMIT;
