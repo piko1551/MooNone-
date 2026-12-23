@@ -1,0 +1,41 @@
+name: MOONone Staged Shortcut SMS Confirmation
+on:
+  push:
+    branches: [stage/shortcut-auto-confirm-20261223]
+    paths:
+      - '.github/staging/shortcut-auto-confirm/**'
+      - '.github/workflows/staged-shortcut-auto-confirm.yml'
+permissions:
+  contents: read
+jobs:
+  sms-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: isolated_only
+          POSTGRES_DB: moonone_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: .github/staging/shortcut-auto-confirm
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check reserve.js
+      - name: Verify isolated DB only
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: isolated_only
+          PGDATABASE: moonone_test
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f shortcut-confirm.sql
+          psql -X -v ON_ERROR_STOP=1 -f test.sql
