@@ -38,6 +38,33 @@ BEGIN
 END
 $fn$;
 
+-- Isolated notification handoff: customer site completes cancellation, then optionally
+-- sends the generated notice SMS to the shop. No external SMS API is used.
+CREATE TABLE public.shortcut_cancel_notice (
+ code_hash bytea PRIMARY KEY, reservation_id text UNIQUE NOT NULL, phone text NOT NULL,
+ expires_at timestamptz NOT NULL, consumed_at timestamptz
+);
+ALTER TABLE public.shortcut_cancel_notice ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.shortcut_cancel_notice FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.shortcut_cancel_sms_reply(phone_arg text,body_arg text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE n public.shortcut_cancel_notice%ROWTYPE; code text; codes integer;
+BEGIN
+ SELECT count(*),min(btrim(substring(line,length('通知コード：')+1))) INTO codes,code
+ FROM unnest(string_to_array(body_arg,E'\n')) AS line WHERE starts_with(line,'通知コード：');
+ IF codes<>1 OR code IS NULL OR code !~ '^[0-9a-f]{32}$' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ SELECT * INTO n FROM public.shortcut_cancel_notice WHERE code_hash=sha256(convert_to(code,'UTF8')) FOR UPDATE;
+ IF NOT FOUND OR n.phone IS DISTINCT FROM phone_arg OR n.expires_at<=clock_timestamp() THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ IF n.consumed_at IS NOT NULL THEN RETURN jsonb_build_object('status','already_processed'); END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.customer_booking_access a WHERE a.reservation_id=n.reservation_id AND a.cancellation_state='approved')
+ THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ UPDATE public.shortcut_cancel_notice SET consumed_at=clock_timestamp() WHERE code_hash=n.code_hash;
+ RETURN jsonb_build_object('status','cancelled','should_send',true,'recipient',n.phone,
+ 'reply_body','【MOONone キャンセル完了】'||E'\n'||'ご予約のキャンセルが完了しました。またのご利用をお待ちしております。');
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.shortcut_cancel_sms_reply(text,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION public.shortcut_confirm_received_sms(device_key text,sender text,message text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE p_device_key ALIAS FOR $1; p_sender ALIAS FOR $2; p_body ALIAS FOR $3;
@@ -54,6 +81,7 @@ BEGIN
  IF phone ~ '^81[789]0[0-9]{8}$' THEN phone:='0'||substring(phone,3); END IF;
  IF phone !~ '^0[789]0[0-9]{8}$' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
  body:=replace(p_body,E'\r\n',E'\n');
+ IF split_part(body,E'\n',1)='【MOONone キャンセル完了通知】' THEN RETURN public.shortcut_cancel_sms_reply(phone,body); END IF;
  IF split_part(body,E'\n',1)<>'【MOONone 予約希望】' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
  SELECT count(*),min(btrim(substring(line,length('お名前（ニックネーム可）：')+1))) INTO names,customer
  FROM unnest(string_to_array(body,E'\n')) AS line WHERE starts_with(line,'お名前（ニックネーム可）：');

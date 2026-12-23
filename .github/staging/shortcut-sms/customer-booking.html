@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://zrheibaczldgsiniimgq.supabase.co; base-uri 'none'; form-action 'none'">
+<title>MOONone｜ご予約確認</title>
+<link rel="stylesheet" href="customer-booking.css">
+<script type="module" src="customer-booking.mjs"></script>
+</head>
+<body>
+<main>
+<header><h1>MOONone</h1><p>ご予約確認</p></header>
+<section id="notice" role="status" aria-live="polite">予約内容を確認しています…</section>
+<section id="details" hidden><h2>ご予約内容</h2><dl id="booking"></dl></section>
+<section id="change-panel" hidden>
+<h2>予約日時の変更</h2>
+<p>予約開始の1時間前まで変更できます。担当・コース・料金はそのままです。</p>
+<p id="discount-limit" hidden>割引付きのご予約は同日の時間変更のみ可能です。別日への変更は店舗へご相談ください。</p>
+<button id="change-open" type="button">変更可能な日時を確認する</button>
+<div id="change-fields" hidden>
+<label for="change-date">営業日</label><select id="change-date"></select>
+<label for="change-time">開始時間</label><select id="change-time"></select>
+<button id="change-save" type="button">この日時に変更する</button>
+<button id="change-back" type="button" class="secondary">日時選択を閉じる</button>
+</div>
+</section>
+<section id="actions" hidden>
+<p>キャンセルは予約開始の1時間前まで可能です。確定後は取り消せません。</p>
+<button id="cancel" type="button">キャンセルを確定する</button>
+</section>
+<section id="store-notice" hidden><h2>店舗へSMSで連絡</h2><p id="store-sms-hint"></p><a id="store-sms" class="sms-button">SMSアプリを開く</a></section>
+<button id="reload" type="button" class="secondary" hidden>最新の状況を確認</button>
+</main>
+</body>
+</html>
+

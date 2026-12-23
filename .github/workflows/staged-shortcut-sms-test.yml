@@ -1,7 +1,7 @@
 name: Staged shortcut SMS confirmation
 on:
   push:
-    branches: [staging/shortcut-sms-confirm-v3]
+    branches: [staging/shortcut-sms-confirm-v4]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,10 +31,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check staged JavaScript
-        run: node --check .github/staging/shortcut-sms/reserve.js
+        run: |
+          node --check .github/staging/shortcut-sms/reserve.js
+          node --check .github/staging/shortcut-sms/customer-booking.mjs
       - name: Isolated fixture and DB tests
         run: |
           set -eux
           psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/fixture.sql
           psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/shortcut-confirm.sql
           psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/test.sql
+          psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/cancellation.sql
+          psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/cancellation-test.sql
