@@ -1,7 +1,7 @@
 name: Staged shortcut SMS confirmation
 on:
   push:
-    branches: [staging/shortcut-sms-confirm-v4]
+    branches: [staging/shortcut-sms-confirm-v5]
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,3 +42,5 @@ jobs:
           psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/test.sql
           psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/cancellation.sql
           psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/cancellation-test.sql
+          psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/change.sql
+          psql -v ON_ERROR_STOP=1 -f .github/staging/shortcut-sms/change-test.sql

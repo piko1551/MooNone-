@@ -164,7 +164,13 @@ save.addEventListener('click',async()=>{
     const currentMinute=Number(current.start_day_offset||0)*1440+Number(start[0])*60+Number(start[1]);
     if(current.status==='confirmed'&&current.work_date===target.work_date&&currentMinute===target.start_minute){
       show('予約日時を変更しました。');
-      notifyStore('change',current,previous,true);
+      if(typeof response.notice_code==='string'&&/^[0-9a-f]{32}$/.test(response.notice_code)){
+        const ios=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+        smsLink.href='sms:'+STORE_SMS+(ios?'&':'?')+'body='+encodeURIComponent('【MOONone 日時変更完了通知】\n通知コード：'+response.notice_code);
+        smsHint.textContent='日時変更は完了済みです。店舗からの確認SMSをご希望の場合は、このSMSを送信してください。';
+        smsPanel.hidden=false;
+        try{location.href=smsLink.href}catch{/* Manual link remains available. */}
+      }else notifyStore('change',current,previous,true);
     }
     else show('最新の予約状況をご確認ください。');
   }catch{clearBooking();show('変更結果を確認できません。最新の状況を確認してください。');}

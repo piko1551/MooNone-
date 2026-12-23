@@ -65,6 +65,43 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION public.shortcut_cancel_sms_reply(text,text) FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE TABLE public.shortcut_change_notice (
+ code_hash bytea PRIMARY KEY, reservation_id text UNIQUE NOT NULL, phone text NOT NULL,
+ changed_at timestamptz NOT NULL, work_date date NOT NULL, start_minute integer NOT NULL, expires_at timestamptz NOT NULL, consumed_at timestamptz
+);
+ALTER TABLE public.shortcut_change_notice ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.shortcut_change_notice FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.shortcut_change_sms_reply(phone_arg text,body_arg text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE n public.shortcut_change_notice%ROWTYPE; a public.customer_booking_access%ROWTYPE;
+ b public.reservations%ROWTYPE; code text; codes integer; rid text; date_label text; phone text;
+BEGIN
+ SELECT count(*),min(btrim(substring(line,length('通知コード：')+1))) INTO codes,code
+ FROM unnest(string_to_array(body_arg,E'\n')) AS line WHERE starts_with(line,'通知コード：');
+ IF codes<>1 OR code IS NULL OR code !~ '^[0-9a-f]{32}$' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ SELECT reservation_id INTO rid FROM public.shortcut_change_notice WHERE code_hash=sha256(convert_to(code,'UTF8'));
+ IF NOT FOUND THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ -- Acquire the same access-row lock order as customer change/cancellation.
+ SELECT * INTO a FROM public.customer_booking_access WHERE reservation_id=rid FOR UPDATE;
+ IF NOT FOUND OR a.cancellation_state NOT IN ('none','rejected') THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ SELECT * INTO n FROM public.shortcut_change_notice WHERE code_hash=sha256(convert_to(code,'UTF8')) FOR UPDATE;
+ IF NOT FOUND OR n.phone IS DISTINCT FROM phone_arg OR n.expires_at<=clock_timestamp() OR n.changed_at IS DISTINCT FROM a.last_changed_at THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ IF n.consumed_at IS NOT NULL THEN RETURN jsonb_build_object('status','already_processed'); END IF;
+ SELECT * INTO b FROM public.reservations WHERE id::text=rid;
+ IF NOT FOUND OR b.status IS DISTINCT FROM 'confirmed' OR b.work_date IS DISTINCT FROM n.work_date
+ OR (coalesce(b.start_day_offset,0)*1440+extract(epoch FROM b.start_time::time)::integer/60) IS DISTINCT FROM n.start_minute
+ THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ phone:=regexp_replace(coalesce(b.customer_phone,''),'[^0-9]','','g');
+ IF phone ~ '^81[789]0[0-9]{8}$' THEN phone:='0'||substring(phone,3); END IF;
+ IF phone IS DISTINCT FROM n.phone THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ date_label:=to_char(b.work_date+coalesce(b.start_day_offset,0)+b.start_time::time,'YYYY/MM/DD HH24:MI');
+ UPDATE public.shortcut_change_notice SET consumed_at=clock_timestamp() WHERE code_hash=n.code_hash;
+ RETURN jsonb_build_object('status','changed','should_send',true,'recipient',n.phone,
+ 'reply_body','【MOONone 予約変更完了】'||E'\n'||'変更後：'||date_label||E'\n'||'ご予約日時の変更が完了しました。');
+END
+$fn$;
+REVOKE ALL ON FUNCTION public.shortcut_change_sms_reply(text,text) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION public.shortcut_confirm_received_sms(device_key text,sender text,message text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE p_device_key ALIAS FOR $1; p_sender ALIAS FOR $2; p_body ALIAS FOR $3;
@@ -81,6 +118,7 @@ BEGIN
  IF phone ~ '^81[789]0[0-9]{8}$' THEN phone:='0'||substring(phone,3); END IF;
  IF phone !~ '^0[789]0[0-9]{8}$' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
  body:=replace(p_body,E'\r\n',E'\n');
+ IF split_part(body,E'\n',1)='【MOONone 日時変更完了通知】' THEN RETURN public.shortcut_change_sms_reply(phone,body); END IF;
  IF split_part(body,E'\n',1)='【MOONone キャンセル完了通知】' THEN RETURN public.shortcut_cancel_sms_reply(phone,body); END IF;
  IF split_part(body,E'\n',1)<>'【MOONone 予約希望】' THEN RETURN jsonb_build_object('status','manual_required'); END IF;
  SELECT count(*),min(btrim(substring(line,length('お名前（ニックネーム可）：')+1))) INTO names,customer

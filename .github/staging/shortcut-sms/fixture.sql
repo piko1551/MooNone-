@@ -5,7 +5,7 @@ CREATE ROLE service_role NOLOGIN;
 CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT current_setting('test.is_admin',true)='yes' $$;
 CREATE TABLE public.therapists(id text PRIMARY KEY,active boolean,name text NOT NULL);
 CREATE TABLE public.schedule(therapist_id text,work_date date,start_time time,end_time time);
-CREATE TABLE public.reservations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),therapist_id text,work_date date,start_time time,end_time time,start_day_offset int DEFAULT 0,end_day_offset int DEFAULT 0,status text,hold_expires_at timestamptz,price_finalized_at timestamptz,customer_name text,customer_phone text,course_minutes int,total_amount int,discount_amount int DEFAULT 0,oil_type text);
+CREATE TABLE public.reservations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),therapist_id text,work_date date,start_time text,end_time text,start_day_offset int DEFAULT 0,end_day_offset int DEFAULT 0,status text,hold_expires_at timestamptz,price_finalized_at timestamptz,customer_name text,customer_phone text,course_minutes int,total_amount int,discount_amount int DEFAULT 0,oil_type text);
 INSERT INTO public.therapists VALUES('cast',true,'Synthetic Cast');
 INSERT INTO public.schedule SELECT 'cast',((clock_timestamp() AT TIME ZONE 'Asia/Tokyo')::date+2),'12:00','23:00';
 CREATE TABLE public.customer_booking_access (
