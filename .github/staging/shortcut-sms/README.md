@@ -8,4 +8,7 @@ JSON fields: message (received SMS content), sender (SMS sender telephone), devi
  
 The DB matches a random confirmation code to an active hold, validates the sender, checks overlap and the shift, and consumes the code once. SMS content is not authoritative for price/time. Default disabled. Invalid messages fall back to manual handling. A separate production review, actual-schema integration test, and locked-iPhone test are required before enabling. The fixture uses synthetic data; no live customer info is used.
 
-Next stage: issue the private booking link and return a confirmation-SMS draft, then test sending without prompts; cancellation and change are separate and both use a one-hour cutoff. Do not use this isolated candidate for real bookings.
+Next stage: test iPhone sending without prompts; cancellation and change are separate and both use a one-hour cutoff. Do not use this isolated candidate for real bookings.
+
+## Second stage: confirmation reply
+A successful, fresh confirmation now returns status=confirmed, should_send=true, recipient, reply_body (includes the existing customer-page URL with a private fragment token). The reservation, hashed access token, and consumed confirmation code commit together. Only the authenticated shop device sees the plaintext reply once; a repeat request does not return a reply. Do not log SMS bodies/tokens or enable sending on other statuses. When the network fails after a commit, use manual recovery from the admin screen, not a blind resend. Exact delivery cannot be inferred from a successful RPC. No phone SMS was sent in tests.

@@ -1,7 +1,7 @@
 name: Staged shortcut SMS confirmation
 on:
   push:
-    branches: [staging/shortcut-sms-confirm-v2]
+    branches: [staging/shortcut-sms-confirm-v3]
   workflow_dispatch:
 permissions:
   contents: read

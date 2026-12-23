@@ -43,6 +43,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE p_device_key ALIAS FOR $1; p_sender ALIAS FOR $2; p_body ALIAS FOR $3;
  phone text; customer text; code text; names integer; codes integer; h public.shortcut_confirm_hold%ROWTYPE;
  r public.reservations%ROWTYPE; cast_id text; begins timestamp; ends timestamp; body text;
+ token text; cast_name text; reply_body text; begins_at timestamptz;
 BEGIN
  IF p_device_key IS NULL OR p_device_key !~ '^[0-9a-f]{64}$' THEN RAISE EXCEPTION 'Unauthorized' USING ERRCODE='42501'; END IF;
  PERFORM 1 FROM public.shortcut_confirm_key WHERE singleton AND key_hash=sha256(convert_to(p_device_key,'UTF8')) FOR SHARE;
@@ -69,7 +70,8 @@ BEGIN
  IF h.consumed_at IS NOT NULL THEN RETURN jsonb_build_object('status','already_processed'); END IF;
  SELECT * INTO r FROM public.reservations WHERE id::text=h.reservation_id FOR UPDATE;
  IF NOT FOUND OR r.therapist_id::text<>cast_id OR r.status<>'hold' OR r.hold_expires_at IS NULL OR r.hold_expires_at<=clock_timestamp()
- OR r.price_finalized_at IS NOT NULL THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ OR r.price_finalized_at IS NOT NULL
+ OR EXISTS(SELECT 1 FROM public.customer_booking_access a WHERE a.reservation_id=h.reservation_id) THEN RETURN jsonb_build_object('status','manual_required'); END IF;
  begins:=r.work_date+coalesce(r.start_day_offset,0)+r.start_time::time;
  ends:=r.work_date+coalesce(r.end_day_offset,0)+r.end_time::time;
  IF begins<=clock_timestamp() AT TIME ZONE 'Asia/Tokyo' OR ends<=begins
@@ -84,10 +86,28 @@ BEGIN
  AND x.work_date+coalesce(x.end_day_offset,0)+x.end_time::time>begins-interval '15 minutes')
  THEN RETURN jsonb_build_object('status','manual_required'); END IF;
  -- Existing triggers keep server-side coupon/price rules authoritative. No amount or date is read from SMS.
- UPDATE public.reservations SET status='confirmed',customer_name=customer,customer_phone=phone,hold_expires_at=NULL WHERE id=r.id AND status='hold';
+ UPDATE public.reservations SET status='confirmed',customer_name=customer,customer_phone=phone,hold_expires_at=NULL WHERE id=r.id AND status='hold' RETURNING * INTO r;
  IF NOT FOUND THEN RETURN jsonb_build_object('status','manual_required'); END IF;
+ -- Issue a one-time customer link in the same transaction as confirmation.
+ -- Never replace a pre-existing link or persist the plaintext token/SMS.
+ token:=replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
+ begins_at:=begins AT TIME ZONE 'Asia/Tokyo';
+ INSERT INTO public.customer_booking_access(reservation_id,token_hash,expires_at)
+ VALUES(h.reservation_id,sha256(convert_to(token,'UTF8')),begins_at+interval '1 day');
+ SELECT name INTO STRICT cast_name FROM public.therapists WHERE id=r.therapist_id;
+ IF r.total_amount IS NULL OR r.total_amount-coalesce(r.discount_amount,0)<0 OR cast_name IS NULL THEN
+   RAISE EXCEPTION 'Confirmation details unavailable';
+ END IF;
+ reply_body:='【MOONone 予約確定】'||E'\n'
+   ||to_char(begins,'YYYY/MM/DD HH24:MI')||'〜'||to_char(ends,'YYYY/MM/DD HH24:MI')||E'\n'
+   ||'担当：'||cast_name||E'\n'
+   ||'コース：'||r.course_minutes||'分'||E'\n'
+   ||'合計：'||(r.total_amount-coalesce(r.discount_amount,0))||'円'||E'\n'
+   ||'ご予約確認・変更・キャンセル（ご本人専用）：'||E'\n'
+   ||'https://piko1551.github.io/MooNone-/customer-booking.html#token='||token||E'\n'
+   ||'※専用URLは他の方に共有しないでください。';
  UPDATE public.shortcut_confirm_hold SET consumed_at=clock_timestamp() WHERE reservation_id=h.reservation_id;
- RETURN jsonb_build_object('status','confirmed');
+ RETURN jsonb_build_object('status','confirmed','should_send',true,'recipient',phone,'reply_body',reply_body);
 END
 $fn$;
 REVOKE ALL ON FUNCTION public.admin_rotate_shortcut_confirm_key(),public.admin_disable_shortcut_confirm() FROM PUBLIC,anon,authenticated,service_role;
