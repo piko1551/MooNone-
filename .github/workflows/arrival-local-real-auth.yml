@@ -1,0 +1,145 @@
+name: Arrival local real Auth test (no deployment)
+on:
+  push:
+    branches: ['stage/arrival-notification-20261228']
+    paths: ['.github/workflows/arrival-local-real-auth.yml']
+permissions:
+  contents: read
+jobs:
+  local-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Start disposable local Supabase
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP"
+          mkdir arrival-local
+          cd arrival-local
+          supabase init
+          supabase start > "$RUNNER_TEMP/arrival-start.log" 2>&1 || { echo 'Local Supabase startup failed'; exit 1; }
+          umask 077
+          supabase status -o env > "$RUNNER_TEMP/arrival-local.env"
+      - name: Install browser and pinned SDK
+        run: |
+          npm install --prefix "$RUNNER_TEMP/arrival-auth" --no-audit --no-fund --no-package-lock playwright@1.62.1 @supabase/supabase-js@2.112.0
+          "$RUNNER_TEMP/arrival-auth/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Real Auth and arrival UI against temporary local database
+        run: |
+          set -eu
+          set -a
+          . "$RUNNER_TEMP/arrival-local.env"
+          set +a
+          case "$DB_URL" in postgresql://*@127.0.0.1:*) ;; *) echo 'Refusing nonlocal DB'; exit 1;; esac
+          cat > "$RUNNER_TEMP/arrival-fixture.sql" <<'SQL'
+          -- Disposable local-only schema; not a production migration.
+          create table public.admins(user_id uuid primary key references auth.users(id) on delete cascade);
+          alter table public.admins enable row level security;
+          revoke all on public.admins from public,anon,authenticated;
+          create function public.is_admin() returns boolean language sql stable security definer set search_path='' as $$
+          select exists(select 1 from public.admins where user_id=(select auth.uid()));
+          $$;
+          revoke all on function public.is_admin() from public,anon;
+          grant execute on function public.is_admin() to authenticated;
+          create table public.therapists(id text primary key,name text not null,active boolean default true,sort integer default 0);
+          create table public.news(id text primary key,posted_on date,title text,active boolean default true);
+          create table public.reservations(id text primary key,therapist_id text references public.therapists(id),customer_name text,customer_phone text,work_date date,start_time text,end_time text,start_day_offset integer default 0,end_day_offset integer default 0,course_minutes integer,status text,price_finalized_at timestamptz,total_amount integer,course_amount integer);
+          create table public.customer_booking_access(reservation_id text primary key references public.reservations(id),token_hash bytea,expires_at timestamptz,cancellation_state text);
+          create table public.cast_shift_access(therapist_id text primary key references public.therapists(id),token_hash bytea,expires_at timestamptz);
+          alter table public.therapists enable row level security;
+          alter table public.news enable row level security;
+          alter table public.reservations enable row level security;
+          alter table public.customer_booking_access enable row level security;
+          alter table public.cast_shift_access enable row level security;
+          revoke all on public.therapists,public.news,public.reservations,public.customer_booking_access,public.cast_shift_access from public,anon,authenticated;
+          grant select on public.therapists,public.news,public.reservations to authenticated;
+          create policy admin_read on public.therapists for select to authenticated using (public.is_admin());
+          create policy admin_read on public.news for select to authenticated using (public.is_admin());
+          create policy admin_read on public.reservations for select to authenticated using (public.is_admin());
+          insert into public.therapists(id,name) values('ci-cast-a','架空キャストA');
+          insert into public.reservations(id,therapist_id,customer_name,customer_phone,work_date,start_time,end_time,end_day_offset,course_minutes,status,total_amount,course_amount)
+          select 'ci-booking-a','ci-cast-a','架空客CI','00000000000',s::date,to_char(s,'HH24:MI'),to_char(s+interval '1 hour','HH24:MI'),(s+interval '1 hour')::date-s::date,60,'confirmed',14000,14000 from (select date_trunc('minute',clock_timestamp() at time zone 'Asia/Tokyo')+interval '5 minutes' s) x;
+          insert into public.customer_booking_access values('ci-booking-a',sha256(convert_to(repeat('1',64),'UTF8')),clock_timestamp()+interval '1 day','none');
+          SQL
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/arrival-fixture.sql"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -f .github/staging/arrival-notification/02_arrival_candidate.sql
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
+          cat > "$RUNNER_TEMP/arrival-auth-test.cjs" <<'JS'
+          const assert=require('node:assert/strict');
+          const {randomBytes}=require('node:crypto');
+          const {execFileSync}=require('node:child_process');
+          const {readFile}=require('node:fs/promises');
+          const {createServer}=require('node:http');
+          const path=require('node:path');
+          const {chromium}=require('playwright');
+          const api=process.env.API_URL, anon=process.env.ANON_KEY||process.env.PUBLISHABLE_KEY, service=process.env.SERVICE_ROLE_KEY;
+          assert.equal(new URL(api).hostname,'127.0.0.1');
+          assert.equal(new URL(process.env.DB_URL).hostname,'127.0.0.1');
+          assert(anon&&service);
+          const sdkFile=path.join(process.env.RUNNER_TEMP,'arrival-auth/node_modules/@supabase/supabase-js/dist/umd/supabase.min.js');
+          const base='http://127.0.0.1:4173';
+          const root=process.env.GITHUB_WORKSPACE;
+          const allowed=new Set(['admin.html','admin-arrival.mjs','admin-cancellation.css','admin-cancellation.mjs','booking-link.mjs']);
+          async function rpc(name,body,key=anon,bearer=key){return fetch(api+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:key,Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:JSON.stringify(body)});}
+          async function create(email,pw){
+           const res=await fetch(api+'/auth/v1/admin/users',{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:JSON.stringify({email,password:pw,email_confirm:true})});
+           assert(res.ok,'local createUser HTTP '+res.status);
+           const user=await res.json();assert.match(user.id,/^[a-f0-9-]{36}$/);return user.id;
+          }
+          (async()=>{
+           const pw=randomBytes(30).toString('hex'), manager='manager@example.com', viewer='viewer@example.com';
+           const uid=await create(manager,pw);await create(viewer,pw);
+           execFileSync('psql',[process.env.DB_URL,'-v','ON_ERROR_STOP=1','-c',"insert into public.admins(user_id) values ('"+uid+"')"],{stdio:'ignore'});
+           const arrival=await rpc('customer_report_arrival',{p_token:'1'.repeat(64)});
+           assert(arrival.ok,'customer arrival HTTP '+arrival.status);
+           assert.equal((await arrival.json()).state,'arrived');
+           assert(!(await rpc('admin_arrival_list',{})).ok,'anonymous admin RPC allowed');
+           console.log('PASS real local customer arrival and anonymous denial');
+           const server=createServer(async(req,res)=>{
+           try {
+           const u=new URL(req.url,base);
+           if(u.pathname==='/sdk.js'){res.setHeader('Content-Type','text/javascript');return res.end(await readFile(sdkFile));}
+           const name=u.pathname.split('/').pop();if(!allowed.has(name)){res.statusCode=404;return res.end('Not found');}
+           let data=await readFile(path.join(root,name),'utf8');
+           if(name==='admin.html'){
+           data=data.replaceAll('https://piko1551.github.io',base).replaceAll('https://zrheibaczldgsiniimgq.supabase.co',api)
+           .replace(/sb_publishable_[A-Za-z0-9_-]+/g,anon).replace('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.0/dist/umd/supabase.min.js','/sdk.js');
+           assert(!data.includes('zrheibaczldgsiniimgq'));
+           }
+           res.setHeader('Content-Type',name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8');res.end(data);
+           }catch{res.statusCode=500;res.end('Test server error');}
+           });
+           await new Promise(resolve=>server.listen(4173,'127.0.0.1',resolve));
+           let browser;
+           try{
+           browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+           const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+           let escapes=0;
+           await ctx.route('**/*',r=>{const origin=new URL(r.request().url()).origin;if(origin===base||origin===api)return r.continue();escapes++;return r.abort();});
+           const page=await ctx.newPage();
+           await page.goto(base+'/MooNone-/admin.html');
+           const login=async(email,password)=>{await page.locator('input[name=em]').fill(email);await page.locator('input[name=pw]').fill(password);await page.getByRole('button',{name:'ログイン',exact:true}).click();};
+           await login(manager,'wrong-password');await page.getByText('ログインに失敗しました').waitFor();
+           await login(viewer,pw);await page.getByRole('heading',{name:'管理者未登録'}).waitFor();
+           assert.equal(await page.locator('#candidate-arrivals').count(),0);
+           await page.getByRole('button',{name:'ログアウト'}).click();
+           await login(manager,pw);
+           await page.getByRole('button',{name:'予約管理',exact:true}).click();
+           await page.locator('#candidate-arrivals').getByText(/架空キャストA ／ 架空客CI/).waitFor();
+           assert.equal(escapes,0);
+           console.log('PASS real Supabase Auth + actual admin page: bad password, non-admin denial, admin login, live arrival display; no production network.');
+           }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
+          })().catch(e=>{console.error(e.message);process.exit(1);});
+          JS
+          NODE_PATH="$RUNNER_TEMP/arrival-auth/node_modules" node "$RUNNER_TEMP/arrival-auth-test.cjs"
+      - name: Stop disposable local services
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/arrival-local"
+          supabase stop --no-backup
