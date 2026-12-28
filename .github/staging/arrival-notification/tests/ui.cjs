@@ -14,9 +14,38 @@ const site=path.resolve(__dirname,'../../../..');
  const status=()=>({state:ack?'acknowledged':arrived?'arrived':'available',can_arrive:!arrived});
  await ctx.route('**/*',async route=>{
   const u=new URL(route.request().url());
+
+  if(u.hostname==='cdn.jsdelivr.net'&&u.pathname==='/npm/@supabase/supabase-js@2.112.0/dist/umd/supabase.min.js'){
+    const testSdk=`window.supabase={createClient(){
+      let session=null,allowed=false;
+      const booking={id:'test-r1',therapist_id:'cast-a',customer_name:'架空客A',customer_phone:'00000000000',work_date:'2099-12-28',start_time:'14:00:00',end_time:'15:00:00',start_day_offset:0,end_day_offset:0,course_minutes:60,status:'confirmed',course_amount:14000,total_amount:14000};
+      return {
+        auth:{
+          getSession:async()=>({data:{session}}),
+          signInWithPassword:async({email,password})=>{if(password!=='fixture-password')return {error:{message:'invalid'}};session={user:{id:'synthetic-user'}};allowed=email==='admin@example.invalid';return {error:null};},
+          signOut:async()=>{session=null;allowed=false;return {error:null};},
+          onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})
+        },
+        from(name){
+          const rows=name==='therapists'?[{id:'cast-a',name:'テストA'}]:name==='reservations'?[booking]:name==='news'?[]:null;
+          if(!allowed||rows===null)throw Error('Unexpected admin table '+name);
+          const query={select(){return this},order(){return this},limit(){return this},gt(){return this},then(resolve,reject){return Promise.resolve({data:rows,error:null}).then(resolve,reject)}};
+          return query;
+        },
+        async rpc(name,args){
+          if(name==='is_admin')return {data:allowed,error:null};
+          if(!allowed)throw Error('Unauthorized fixture RPC');
+          if(name==='admin_arrival_list')return {data:[{therapist_name:'テストA',customer_name:'架空客A',work_date:'2099-12-28',start_time:'14:00:00',acknowledged_at:'2026-12-28T05:00:00Z'}],error:null};
+          if(name==='admin_list_customer_cancellation_requests')return {data:[],error:null};
+          if(name==='admin_issue_customer_booking_link'&&args.p_reservation_id==='test-r1')return {data:'1'.repeat(64),error:null};
+          throw Error('Unexpected admin RPC '+name);
+        }
+      };
+    }};`;
+    return route.fulfill({contentType:'text/javascript; charset=utf-8',body:testSdk});
+  }
   if(u.hostname==='piko1551.github.io'&&u.pathname.startsWith('/MooNone-/')){
     const f=u.pathname.split('/').pop();
-    if(f==='admin-test.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><section id="admin"></section><script type="module">import {mountAdminArrivals} from "./admin-arrival.mjs";mountAdminArrivals(document.getElementById("admin"),async()=>({data:[{therapist_name:"テストA",customer_name:"架空客A",work_date:"2026-12-28",start_time:"14:00",acknowledged_at:"2026-12-28T05:00:00Z"}]}));</script>'});
     try{return route.fulfill({contentType:f.endsWith('.mjs')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8',body:await fs.readFile(path.join(site,f))});}catch{return route.fulfill({status:404,body:'Not found'});}
   }
   if(u.hostname.endsWith('.supabase.co')&&u.pathname.includes('/rest/v1/rpc/')){
@@ -63,9 +92,26 @@ const site=path.resolve(__dirname,'../../../..');
  await customer.locator('#arrival-refresh').click();
  await customer.getByText('担当キャストが到着を確認しました。').waitFor();
  assert.equal(posted,1);assert(otherAccess>0);
- const admin=await open('admin-test.html');try{await admin.getByText(/テストA ／ 架空客A.*キャスト確認済み/).waitFor({timeout:10000});}catch(err){console.error('Admin fixture:',await admin.locator('body').innerText(),'page errors:',errors);throw err;}
+ const admin=await open('admin.html');
+ const login=async(email,password)=>{await admin.locator('input[name=em]').fill(email);await admin.locator('input[name=pw]').fill(password);await admin.getByRole('button',{name:'ログイン',exact:true}).click();};
+ await login('admin@example.invalid','incorrect');
+ await admin.getByText('ログインに失敗しました').waitFor();
+ await login('viewer@example.invalid','fixture-password');
+ await admin.getByRole('heading',{name:'管理者未登録'}).waitFor();
+ assert.equal(await admin.locator('#candidate-arrivals').count(),0);
+ await admin.getByRole('button',{name:'ログアウト'}).click();
+ await login('admin@example.invalid','fixture-password');
+ await admin.getByRole('button',{name:'予約管理',exact:true}).click();
+ await admin.locator('#candidate-arrivals').getByText(/テストA ／ 架空客A.*キャスト確認済み/).waitFor();
+ await admin.getByText('未処理のキャンセル申請はありません。').waitFor();
+ await admin.getByRole('button',{name:'専用URL付きSMSを作成'}).click();
+ await admin.getByText(/SMS画面を開き、必ず送信してください/).waitFor();
+ const smsLink=await admin.getByRole('link',{name:'SMS画面を開く'}).getAttribute('href');
+ assert.match(smsLink,/^sms:00000000000&body=/);
+ assert(decodeURIComponent(smsLink).includes('#token='+'1'.repeat(64)));
+ // Do not open the SMS URL: mock-only, no SMS sent.
  for(const p of [customer,a,b,admin])assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile page overflows');
  assert.deepEqual(errors,[]);assert.equal(networkEscape,0);
- console.log('PASS: iPhone-size browser, customer arrival, existing cancellation UI, assigned cast only, acknowledgement, manager UI adapter, no external requests');
+ console.log('PASS: iPhone-size browser, customer arrival, existing cancellation UI, assigned cast only, acknowledgement, actual admin page (mock SDK login/denial, arrivals, cancellation, SMS warning), no external requests');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
