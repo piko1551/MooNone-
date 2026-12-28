@@ -1,0 +1,32 @@
+name: Arrival staging browser test (no deployment)
+on:
+  push:
+    branches:
+      - stage/arrival-notification-20261228
+    paths:
+      - '.github/workflows/arrival-staging-test.yml'
+      - '.github/staging/arrival-notification/**'
+      - '*arrival*'
+      - 'customer-booking*'
+      - 'cast-shift*'
+permissions:
+  contents: read
+jobs:
+  mock-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test UI logic and SMS draft with fixtures
+        run: |
+          node .github/staging/arrival-notification/tests/ui-logic.mjs
+          node .github/staging/arrival-notification/tests/site-integration.mjs
+      - name: Install temporary browser dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/arrival" --no-audit --no-fund --no-package-lock playwright@1.62.1
+          "$RUNNER_TEMP/arrival/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Mocked browser UI regression (no production API)
+        run: |
+          NODE_PATH="$RUNNER_TEMP/arrival/node_modules" node .github/staging/arrival-notification/tests/ui.cjs
