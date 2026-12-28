@@ -9,6 +9,8 @@ on:
       - '*arrival*'
       - 'customer-booking*'
       - 'cast-shift*'
+      - 'admin.html'
+      - 'booking-link.mjs'
 permissions:
   contents: read
 jobs:
