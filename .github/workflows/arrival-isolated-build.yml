@@ -1,0 +1,28 @@
+name: Arrival isolated build
+on:
+  push:
+    branches: ['stage/arrival-notification-20261228']
+    paths: ['.github/workflows/arrival-isolated-build.yml', '.github/staging/arrival-notification/build-isolated.mjs']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with dummy key (no network requests)
+        env:
+          MOONONE_ISOLATED_PUBLISHABLE_KEY: sb_publishable_dummy_test_only
+        run: node .github/staging/arrival-notification/build-isolated.mjs
+      - name: Verify isolation
+        run: |
+          set -eu
+          test -f .arrival-preview/customer-booking.html
+          test -f .arrival-preview/cast-shift.html
+          ! grep -R 'zrheibaczldgsiniimgq' .arrival-preview
+          grep -q 'lypwrpfzlmxpsfhryrvh' .arrival-preview/release-config.mjs
+          for f in .arrival-preview/*.mjs; do node --check "$f"; done
+          grep -q 'disabled-sms:' .arrival-preview/customer-booking.mjs
+          grep -q 'Content-Security-Policy' .arrival-preview/customer-booking.html
+          echo 'Isolated build checks passed; no deployment'
