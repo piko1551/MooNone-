@@ -14,6 +14,12 @@
 <header><h1>MOONone</h1><p>ご予約確認</p></header>
 <section id="notice" role="status" aria-live="polite">予約内容を確認しています…</section>
 <section id="details" hidden><h2>ご予約内容</h2><dl id="booking"></dl></section>
+<section id="arrival-panel" hidden>
+<h2>到着のご連絡</h2>
+<p id="arrival-status" role="status" aria-live="polite"></p>
+<button id="arrival-send" type="button" hidden disabled>指定場所に到着しました</button>
+<button id="arrival-refresh" type="button" class="secondary">到着状況を確認</button>
+</section>
 <section id="change-panel" hidden>
 <h2>予約日時の変更</h2>
 <p>予約開始の1時間前まで変更できます。担当・コース・料金はそのままです。</p>

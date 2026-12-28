@@ -5,7 +5,7 @@ export function parseToken(fragment){
 }
 export function makeShiftRpc(token,fetcher=fetch){
  return async (name,args={})=>{
-  if(!['cast_shift_summary','cast_shift_save','cast_shift_delete','cast_portal_rewards','cast_portal_diary_list','cast_portal_diary_save','cast_portal_diary_hide'].includes(name)||!token)throw Error('専用URLが無効です');
+  if(!['cast_shift_summary','cast_shift_save','cast_shift_delete','cast_portal_rewards','cast_portal_diary_list','cast_portal_diary_save','cast_portal_diary_hide','cast_arrival_bookings','cast_acknowledge_arrival'].includes(name)||!token)throw Error('専用URLが無効です');
   const response=await fetcher(API_ORIGIN+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:PUBLIC_KEY,'Content-Type':'application/json'},body:JSON.stringify({...args,p_token:token}),cache:'no-store',referrerPolicy:'no-referrer'});
   const data=await response.json();
   if(!response.ok){

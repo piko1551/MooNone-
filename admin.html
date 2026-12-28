@@ -313,7 +313,7 @@ async function preparePrivateSms(r,container,button){
   const uri=await prepareConfirmationSms({rpc:(name,args)=>sb.rpc(name,args),reservationId:r.id,existingSms:makeSmsUrl(r),
    page:new URL('./customer-booking.html',location.href).href});
   if(!container.isConnected)return;
-  result.textContent='SMS本文を作成しました。SMS画面で内容を確認して送信してください。';
+  result.textContent='SMS本文を作成しました。SMS画面を開き、必ず送信してください。送信しないとお客様に予約内容と専用URLが届きません。';
   const a=document.createElement('a');a.className='sms-open';a.href=uri;a.textContent='SMS画面を開く';
   result.append(a);
  }catch{result.textContent='専用URLの発行を確認できません。予約は保存済みです。再発行前に状況をご確認ください。';}
@@ -387,7 +387,7 @@ async function reservationList(){
   return;
  }
  let rows=data||[];
- mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button><button class="alt" id="reservation-refresh">予約一覧を更新</button><section id="candidate-cancellations"></section>
+ mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button><button class="alt" id="reservation-refresh">予約一覧を更新</button><section id="candidate-arrivals"></section><section id="candidate-cancellations"></section>
  <details class="reward-history" id="customer-history"><summary>顧客管理・来店履歴</summary><p>金額確定済みの過去予約から、電話番号単位で集計します。削除済み・電話番号変更前の履歴は含められません。</p><label>名前・電話番号で検索<input id="customer-search" type="search" placeholder="名前または電話番号"></label><div id="customer-history-rows"></div></details>
  <section class="row" style="display:block;margin-top:14px">
  <label>開始日<input id="rf-from" type="date"></label>
@@ -398,6 +398,8 @@ async function reservationList(){
  <div id="reservation-rows"></div>`;
  $('#rnew').onclick=()=>reservationForm({});
  $('#reservation-refresh').onclick=reservationList;
+ const arrivalRoot=$('#candidate-arrivals');
+ import('./admin-arrival.mjs').then(({mountAdminArrivals})=>{if(arrivalRoot.isConnected)mountAdminArrivals(arrivalRoot,(name,args)=>sb.rpc(name,args));}).catch(()=>{if(arrivalRoot.isConnected)arrivalRoot.textContent='到着状況を読み込めません。';});
  const table=$('#reservation-rows');
  let statusTimer;
  const render=()=>{
@@ -607,7 +609,7 @@ function reservationForm(r){
    <p>${esc(nm(saved.therapist_id))} ／ ${esc(saved.course_minutes)}分</p>
    <p>${reservationPriceLines(saved).map(esc).join('<br>')}</p>
    <p>宛先：${esc(saved.customer_phone)}</p>
-   <p>予約が保存されました。次にお客様専用URL付きSMSを作成してください。</p>
+   <p>予約が保存されました。次にお客様専用URL付きSMSを作成してください。</p><p role="alert"><strong>⚠️ 予約確定SMSは必ず送信してください。SMSを送信しないと、お客様に予約内容と専用URLが届きません。</strong></p>
    <button class="p" id="prepare-sms">専用URL付きSMSを作成</button>
   </div>
   <button class="p" id="back-reservations">予約一覧に戻る</button>`;
