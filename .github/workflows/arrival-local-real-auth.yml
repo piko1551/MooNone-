@@ -75,6 +75,7 @@ jobs:
           const {randomBytes}=require('node:crypto');
           const {execFileSync}=require('node:child_process');
           const {readFile}=require('node:fs/promises');
+          const {existsSync,readdirSync}=require('node:fs');
           const {createServer}=require('node:http');
           const path=require('node:path');
           const {chromium}=require('playwright');
@@ -82,7 +83,9 @@ jobs:
           assert.equal(new URL(api).hostname,'127.0.0.1');
           assert.equal(new URL(process.env.DB_URL).hostname,'127.0.0.1');
           assert(anon&&service);
-          const sdkFile=path.join(process.env.RUNNER_TEMP,'arrival-auth/node_modules/@supabase/supabase-js/dist/umd/supabase.min.js');
+          const sdkDir=path.join(process.env.RUNNER_TEMP,'arrival-auth/node_modules/@supabase/supabase-js/dist/umd');
+          const sdkFile=['supabase.min.js','supabase.js','index.js'].map(n=>path.join(sdkDir,n)).find(existsSync);
+          assert(sdkFile,'SDK UMD file missing: '+(existsSync(sdkDir)?readdirSync(sdkDir).join(','):'directory missing'));
           const base='http://127.0.0.1:4173';
           const root=process.env.GITHUB_WORKSPACE;
           const allowed=new Set(['admin.html','admin-arrival.mjs','admin-cancellation.css','admin-cancellation.mjs','booking-link.mjs']);
@@ -123,7 +126,11 @@ jobs:
            let escapes=0;
            await ctx.route('**/*',r=>{const origin=new URL(r.request().url()).origin;if(origin===base||origin===api)return r.continue();escapes++;return r.abort();});
            const page=await ctx.newPage();
+           page.on('pageerror',e=>console.log('Browser error: '+e.message));
+           page.on('response',r=>{if(r.status()>=400)console.log('HTTP '+r.status()+' '+new URL(r.url()).pathname);});
            await page.goto(base+'/MooNone-/admin.html');
+           console.log('SDK loaded: '+await page.evaluate(()=>typeof window.supabase));
+           console.log('Initial page: '+(await page.locator('#app').innerText()).slice(0,200));
            const login=async(email,password)=>{await page.locator('input[name=em]').fill(email);await page.locator('input[name=pw]').fill(password);await page.getByRole('button',{name:'ログイン',exact:true}).click();};
            await login(manager,'wrong-password');await page.getByText('ログインに失敗しました').waitFor();
            await login(viewer,pw);await page.getByRole('heading',{name:'管理者未登録'}).waitFor();
