@@ -16,8 +16,8 @@ const site=path.resolve(__dirname,'../../../..');
   const u=new URL(route.request().url());
   if(u.hostname==='piko1551.github.io'&&u.pathname.startsWith('/MooNone-/')){
     const f=u.pathname.split('/').pop();
-    if(f==='admin-test.html')return route.fulfill({contentType:'text/html',body:'<section id="admin"></section><script type="module">import {mountAdminArrivals} from "./admin-arrival.mjs";mountAdminArrivals(document.getElementById("admin"),async()=>({data:[{therapist_name:"テストA",customer_name:"架空客A",work_date:"2026-12-28",start_time:"14:00",acknowledged_at:"2026-12-28T05:00:00Z"}]}));</script>'});
-    try{return route.fulfill({contentType:f.endsWith('.mjs')?'text/javascript':f.endsWith('.css')?'text/css':'text/html',body:await fs.readFile(path.join(site,f))});}catch{return route.fulfill({status:404,body:'Not found'});}
+    if(f==='admin-test.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><section id="admin"></section><script type="module">import {mountAdminArrivals} from "./admin-arrival.mjs";mountAdminArrivals(document.getElementById("admin"),async()=>({data:[{therapist_name:"テストA",customer_name:"架空客A",work_date:"2026-12-28",start_time:"14:00",acknowledged_at:"2026-12-28T05:00:00Z"}]}));</script>'});
+    try{return route.fulfill({contentType:f.endsWith('.mjs')?'text/javascript; charset=utf-8':f.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8',body:await fs.readFile(path.join(site,f))});}catch{return route.fulfill({status:404,body:'Not found'});}
   }
   if(u.hostname.endsWith('.supabase.co')&&u.pathname.includes('/rest/v1/rpc/')){
     const name=u.pathname.split('/').pop(),args=route.request().postDataJSON(),token=args.p_token;
@@ -63,7 +63,7 @@ const site=path.resolve(__dirname,'../../../..');
  await customer.locator('#arrival-refresh').click();
  await customer.getByText('担当キャストが到着を確認しました。').waitFor();
  assert.equal(posted,1);assert(otherAccess>0);
- const admin=await open('admin-test.html');await admin.getByText(/テストA ／ 架空客A.*キャスト確認済み/).waitFor();
+ const admin=await open('admin-test.html');try{await admin.getByText(/テストA ／ 架空客A.*キャスト確認済み/).waitFor({timeout:10000});}catch(err){console.error('Admin fixture:',await admin.locator('body').innerText(),'page errors:',errors);throw err;}
  for(const p of [customer,a,b,admin])assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'mobile page overflows');
  assert.deepEqual(errors,[]);assert.equal(networkEscape,0);
  console.log('PASS: iPhone-size browser, customer arrival, existing cancellation UI, assigned cast only, acknowledgement, manager UI adapter, no external requests');
