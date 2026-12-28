@@ -313,7 +313,7 @@ async function preparePrivateSms(r,container,button){
   const uri=await prepareConfirmationSms({rpc:(name,args)=>sb.rpc(name,args),reservationId:r.id,existingSms:makeSmsUrl(r),
    page:new URL('./customer-booking.html',location.href).href});
   if(!container.isConnected)return;
-  result.textContent='SMS本文を作成しました。SMS画面で内容を確認して送信してください。';
+  result.textContent='SMS本文を作成しました。SMS画面を開き、必ず送信してください。送信しないとお客様に予約内容と専用URLが届きません。';
   const a=document.createElement('a');a.className='sms-open';a.href=uri;a.textContent='SMS画面を開く';
   result.append(a);
  }catch{result.textContent='専用URLの発行を確認できません。予約は保存済みです。再発行前に状況をご確認ください。';}
@@ -609,7 +609,7 @@ function reservationForm(r){
    <p>${esc(nm(saved.therapist_id))} ／ ${esc(saved.course_minutes)}分</p>
    <p>${reservationPriceLines(saved).map(esc).join('<br>')}</p>
    <p>宛先：${esc(saved.customer_phone)}</p>
-   <p>予約が保存されました。次にお客様専用URL付きSMSを作成してください。</p>
+   <p>予約が保存されました。次にお客様専用URL付きSMSを作成してください。</p><p role="alert"><strong>⚠️ 予約確定SMSは必ず送信してください。SMSを送信しないと、お客様に予約内容と専用URLが届きません。</strong></p>
    <button class="p" id="prepare-sms">専用URL付きSMSを作成</button>
   </div>
   <button class="p" id="back-reservations">予約一覧に戻る</button>`;
