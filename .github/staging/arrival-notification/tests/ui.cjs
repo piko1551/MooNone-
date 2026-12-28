@@ -4,9 +4,9 @@ const path=require('node:path');
 const assert=require('node:assert/strict');
 const site=path.resolve(__dirname,'../../../..');
 (async()=>{
- const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
  try{
- const ctx=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});
+ const ctx=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true,serviceWorkers:'block'});
  let arrived=false,ack=false,posted=0,otherAccess=0,networkEscape=0; const errors=[];
  const fakeToken=ch=>ch.repeat(64);
  const bookingSummary={status:'confirmed',cancellation_state:'none',therapist_name:'テストA',work_date:'2026-12-28',start_time:'14:00',end_time:'15:00',start_day_offset:0,end_day_offset:0,course_minutes:60,oil_type:'ノーマル',total_amount:18000,discount_amount:0,can_change:true,can_request_cancel:true};
