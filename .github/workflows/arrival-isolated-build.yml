@@ -26,3 +26,10 @@ jobs:
           grep -q 'disabled-sms:' .arrival-preview/customer-booking.mjs
           grep -q 'Content-Security-Policy' .arrival-preview/customer-booking.html
           echo 'Isolated build checks passed; no deployment'
+      - name: Package offline preview for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: arrival-isolated-preview-dummy
+          path: .arrival-preview/
+          include-hidden-files: true
+          retention-days: 1
