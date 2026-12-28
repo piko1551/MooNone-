@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="cast-shift.css">
 <script type="module" src="cast-shift.mjs"></script>
 <script type="module" src="cast-portal.mjs"></script>
+<script type="module" src="cast-arrival.mjs"></script>
 </head>
 <body><main>
 <header><h1>MOONone</h1><p>キャスト専用マイページ</p></header>
@@ -17,7 +18,8 @@
 <section id="panel" hidden>
 <h2 id="cast-name"></h2>
 <p class="calendar-hint">この専用URLは報酬も確認できるため、他の人に共有しないでください。</p>
-<nav id="portal-tabs" aria-label="マイページ"><button type="button" data-page="shift-page" aria-pressed="true">シフト</button><button type="button" data-page="reward-page" aria-pressed="false">報酬</button><button type="button" data-page="diary-page" aria-pressed="false">写メ日記</button></nav>
+<p id="arrival-banner" class="arrival-new" role="status" aria-live="polite" hidden></p>
+<nav id="portal-tabs" aria-label="マイページ"><button type="button" data-page="shift-page" aria-pressed="true">シフト</button><button type="button" data-page="reward-page" aria-pressed="false">報酬</button><button type="button" data-page="diary-page" aria-pressed="false">写メ日記</button><button type="button" id="arrival-tab" data-page="arrival-page" aria-pressed="false">予約・到着</button></nav>
 <div id="shift-page">
 <p>提出したシフトはすぐ公開されます。終了時刻が開始より前の場合は翌日になります。</p>
 <form id="batch-form">
@@ -43,6 +45,11 @@
 <p>予約・仮押さえがあるシフトや開始済みのシフトは、変更や削除の前に店長へLINEでご連絡ください。</p>
 <div id="shifts"></div>
 <button id="reload" type="button" class="secondary">最新情報を読み込む</button>
+</div>
+<div id="arrival-page" hidden>
+<h3>自分の予約・到着通知</h3><p>担当予約のみ表示します。ページを開いている間は約10秒ごとに更新されます。</p>
+<p id="arrival-list-status" role="status" aria-live="polite"></p><div id="arrival-list"></div>
+<button id="arrival-list-refresh" type="button" class="secondary">最新の予約を確認</button>
 </div>
 <div id="reward-page" hidden>
 <h3>報酬確認</h3><p id="reward-status" role="status"></p>

@@ -387,7 +387,7 @@ async function reservationList(){
   return;
  }
  let rows=data||[];
- mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button><button class="alt" id="reservation-refresh">予約一覧を更新</button><section id="candidate-cancellations"></section>
+ mn.innerHTML=`<h2>予約管理</h2><button class="p" id="rnew">＋ 予約登録</button><button class="alt" id="reservation-refresh">予約一覧を更新</button><section id="candidate-arrivals"></section><section id="candidate-cancellations"></section>
  <details class="reward-history" id="customer-history"><summary>顧客管理・来店履歴</summary><p>金額確定済みの過去予約から、電話番号単位で集計します。削除済み・電話番号変更前の履歴は含められません。</p><label>名前・電話番号で検索<input id="customer-search" type="search" placeholder="名前または電話番号"></label><div id="customer-history-rows"></div></details>
  <section class="row" style="display:block;margin-top:14px">
  <label>開始日<input id="rf-from" type="date"></label>
@@ -398,6 +398,8 @@ async function reservationList(){
  <div id="reservation-rows"></div>`;
  $('#rnew').onclick=()=>reservationForm({});
  $('#reservation-refresh').onclick=reservationList;
+ const arrivalRoot=$('#candidate-arrivals');
+ import('./admin-arrival.mjs').then(({mountAdminArrivals})=>{if(arrivalRoot.isConnected)mountAdminArrivals(arrivalRoot,(name,args)=>sb.rpc(name,args));}).catch(()=>{if(arrivalRoot.isConnected)arrivalRoot.textContent='到着状況を読み込めません。';});
  const table=$('#reservation-rows');
  let statusTimer;
  const render=()=>{

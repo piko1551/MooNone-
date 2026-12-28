@@ -1,3 +1,4 @@
+import {mountCustomerArrival} from './customer-arrival.mjs';
 import {pageUrl, readBookingToken} from './booking-link.mjs';
 import {API_ORIGIN, PUBLIC_KEY} from './release-config.mjs';
 const el = id => document.getElementById(id);
@@ -9,6 +10,7 @@ let api,pending=false,mayCancel=false,mayChange=false,invalidated=false,availabl
 const smsPanel=el('store-notice'),smsLink=el('store-sms'),smsHint=el('store-sms-hint');
 const STORE_SMS="07055755034";
 const abort=new AbortController();
+const arrival=mountCustomerArrival(document,rpc);
 const yen=value=>Number.isFinite(Number(value))&&value!==null?Number(value).toLocaleString('ja-JP')+'円':'未記録';
 const time=(value,offset)=>(Number(offset||0)?'翌日 ':'')+String(value||'').slice(0,5);
 const minuteText=m=>(m>=1440?'翌日 ':'')+String(Math.floor(m%1440/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
@@ -36,7 +38,7 @@ function notifyStore(kind,after,before=null,launch=false){
   smsPanel.hidden=false;
   if(launch){try{location.href=href}catch{/* Manual link remains available. */}}
 }
-function clearBooking(){clearActions();clearSms();currentSummary=null;details.hidden=true;booking.replaceChildren();}
+function clearBooking(){arrival.pause();clearActions();clearSms();currentSummary=null;details.hidden=true;booking.replaceChildren();}
 function invalidate(){
   invalidated=true;abort.abort();clearBooking();reload.hidden=true;
   controls.forEach(b=>b.disabled=true);
@@ -66,7 +68,7 @@ function render(data){
   details.hidden=false;
   mayCancel=data.can_request_cancel===true&&state!=='pending';
   mayChange=data.can_change===true&&state!=='pending';
-  currentSummary=data;
+  currentSummary=data;arrival.start();
   actions.hidden=!mayCancel;panel.hidden=!mayChange;discountLimit.hidden=!(discount>0);
   if(state==='pending')notifyStore('cancel',data);
 }
