@@ -1,0 +1,128 @@
+name: Integrated SMS link and arrival (disposable DB only)
+on:
+  push:
+    branches: ['stage/arrival-notification-20261228']
+    paths: ['.github/workflows/arrival-sms-cross-test.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: staging
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d staging"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: staging
+      PGUSER: postgres
+      PGPASSWORD: synthetic-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b8e43e8185060d6c5ee1828aa34016b37094065e
+          path: _sms_candidate
+          persist-credentials: false
+      - name: Install both candidate SQL versions in disposable Postgres
+        run: |
+          set -eu
+          test "$PGHOST" = 127.0.0.1
+          test "$PGDATABASE" = staging
+          fixture="_sms_candidate/.github/staging/shortcut-sms/fixture.sql"
+          # The isolated target and arrival migration use text reservation IDs.
+          # Adapt only the disposable SMS test fixture, not either migration.
+          sed 's/id uuid PRIMARY KEY DEFAULT gen_random_uuid()/id text PRIMARY KEY DEFAULT gen_random_uuid()::text/' "$fixture" > "$RUNNER_TEMP/cross-fixture.sql"
+          grep -F 'id text PRIMARY KEY DEFAULT gen_random_uuid()::text' "$RUNNER_TEMP/cross-fixture.sql"
+          psql -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/cross-fixture.sql"
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          create schema auth;
+          create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
+          create table public.cast_shift_access(therapist_id text primary key,token_hash bytea not null,expires_at timestamptz not null);
+          alter table public.cast_shift_access enable row level security;
+          revoke all on public.cast_shift_access from public,anon,authenticated;
+          SQL
+          psql -v ON_ERROR_STOP=1 -f _sms_candidate/.github/staging/shortcut-sms/shortcut-confirm.sql
+          psql -v ON_ERROR_STOP=1 -f _sms_candidate/.github/staging/shortcut-sms/cancellation.sql
+          psql -v ON_ERROR_STOP=1 -f _sms_candidate/.github/staging/shortcut-sms/change.sql
+          psql -v ON_ERROR_STOP=1 -f .github/staging/arrival-notification/02_arrival_candidate.sql
+      - name: Verify SMS-generated token through customer, cast and manager RPCs
+        run: |
+          set -eu
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $test$
+          declare
+            begins timestamp:=date_trunc('minute',clock_timestamp() at time zone 'Asia/Tokyo')+interval '10 minutes';
+            ends timestamp:=begins+interval '60 minutes';
+            device text; hold jsonb; result jsonb; token text; booking text; msg text;
+            ta text:=replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
+            tb text:=replace(gen_random_uuid()::text,'-','')||replace(gen_random_uuid()::text,'-','');
+            ca jsonb; cb jsonb; manager_row jsonb; eventid uuid; rejected boolean:=false;
+          begin
+            perform set_config('test.is_admin','yes',true);
+            perform set_config('test.uid',gen_random_uuid()::text,true);
+            insert into public.therapists values('other-cast',true,'Other Synthetic Cast');
+            insert into public.schedule values('cast',begins::date,begins::time,ends::time);
+            insert into public.cast_shift_access values
+              ('cast',sha256(convert_to(ta,'UTF8')),clock_timestamp()+interval '1 hour'),
+              ('other-cast',sha256(convert_to(tb,'UTF8')),clock_timestamp()+interval '1 hour');
+            device:=public.admin_rotate_shortcut_confirm_key();
+            hold:=public.create_shortcut_coupon_hold('cast',begins::date,begins::time,60,14000,'なし',0,'ノーマル',0,14000,null);
+            booking:=hold->>'id';
+            update public.reservations set end_day_offset=ends::date-begins::date where id=booking;
+            msg:='【MOONone 予約希望】'||E'\n\n'||'お名前（ニックネーム可）：Synthetic'||E'\n\n'||'予約確認コード：'||(hold->>'shortcut_code')||E'\n'||'合計料金：1円';
+            result:=public.shortcut_confirm_received_sms(device,'09000000000',msg);
+            if result->>'status' is distinct from 'confirmed' or result->>'should_send' is distinct from 'true' then raise exception 'Synthetic confirmation failed'; end if;
+            if public.shortcut_confirm_received_sms(device,'09000000000',msg)->>'status' is distinct from 'already_processed' then raise exception 'Duplicate SMS accepted'; end if;
+            token:=substring(result->>'reply_body' from '#token=([0-9a-f]{64})');
+            if token is null then raise exception 'Missing URL token'; end if;
+            result:=public.customer_booking_summary(token);
+            if result->>'status' is distinct from 'confirmed' or result->>'total_amount' is distinct from '14000' then raise exception 'Wrong booking or price'; end if;
+            if public.customer_arrival_status(token)->>'state' is distinct from 'available' then raise exception 'Arrival not available'; end if;
+            if public.customer_report_arrival(token)->>'state' is distinct from 'arrived' then raise exception 'Arrival not recorded'; end if;
+            select x into ca from jsonb_array_elements(public.cast_arrival_bookings(ta)) x where x->>'reservation_id'=booking;
+            select x into cb from jsonb_array_elements(public.cast_arrival_bookings(tb)) x where x->>'reservation_id'=booking;
+            if ca is null or ca->>'arrival_id' is null or cb is not null then raise exception 'Cast separation failed'; end if;
+            eventid:=(ca->>'arrival_id')::uuid;
+            begin
+              perform public.cast_acknowledge_arrival(tb,eventid);
+            exception when others then
+              if sqlerrm <> 'Arrival unavailable' then raise; end if;
+              rejected:=true;
+            end;
+            if not rejected then raise exception 'Wrong cast acknowledged'; end if;
+            select x into manager_row from jsonb_array_elements(public.admin_arrival_list()) x where x->>'reservation_id'=booking;
+            if manager_row is null or manager_row->>'acknowledged_at' is not null then raise exception 'Manager missing pending arrival'; end if;
+            if public.cast_acknowledge_arrival(ta,eventid)->>'state' is distinct from 'acknowledged' then raise exception 'Assigned cast did not acknowledge'; end if;
+            if public.customer_arrival_status(token)->>'state' is distinct from 'acknowledged' then raise exception 'Customer did not see acknowledgement'; end if;
+            select x into manager_row from jsonb_array_elements(public.admin_arrival_list()) x where x->>'reservation_id'=booking;
+            if manager_row->>'acknowledged_at' is null then raise exception 'Manager missing acknowledgement'; end if;
+            perform set_config('test.is_admin','no',true);
+            rejected:=false;
+            begin
+              perform public.admin_arrival_list();
+            exception when others then
+              if sqlerrm <> 'Admin only' then raise; end if;
+              rejected:=true;
+            end;
+            if not rejected then raise exception 'Non-admin accessed arrivals'; end if;
+            raise notice 'PASS synthetic SMS confirmation - URL token - arrival - assigned cast ack - manager; duplicate and unauthorized access rejected';
+          end $test$;
+          rollback;
+          SQL
+          echo 'No external SMS, production connection or deployment performed.'
